@@ -175,3 +175,11 @@ ll[[10]]$child_id
 ll[[11]]$child_id
 ll[[12]]$child_id
 ll[[13]]$child_id
+
+# Check GUI > 2023-02-01
+ll <- dat |>
+  filter(clinic_id == "GUI") |>
+  filter(any(expected_date_sms_sent >= date("2023-02-01")), .by = child_id) |>
+  arrange(child_id, current_eligible_vaccination) |>
+  group_by(child_id) |>
+  group_split()
