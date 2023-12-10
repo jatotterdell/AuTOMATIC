@@ -2,7 +2,6 @@
 library(redcapAPI)
 library(dplyr)
 library(readr)
-library(lubridate)
 library(qs)
 
 readRenviron(".env")
