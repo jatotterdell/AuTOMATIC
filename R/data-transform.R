@@ -1,3 +1,4 @@
+# Setup ----
 library(dplyr)
 library(qs)
 readRenviron(".env")
@@ -5,6 +6,7 @@ readRenviron(".env")
 raw_data <- qs::qread(
   file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.qs")
 )
+
 
 # Transform data ----
 dat <- raw_data |>
@@ -28,7 +30,7 @@ dat <- raw_data |>
       abs(expected_date_sms_sent - actual_date_sms_sent) <= 1 ~ actual_date_sms_sent,
       # If there's no change, it must be missing
       lead(actual_date_sms_sent) <= actual_date_sms_sent ~ NA_Date_,
-      # Per the intervention, 7-days is the maximum lag, 
+      # Per the intervention, 7-days is the maximum lag,
       # just allow 14 in case anything unexpected going on
       lead(actual_date_sms_sent) - expected_date_sms_sent > 14 ~ NA_Date_,
       # Most often it's just in the subsequent row
