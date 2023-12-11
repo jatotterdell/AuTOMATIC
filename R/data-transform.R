@@ -14,7 +14,7 @@ dat <- raw_data |>
   select(!ends_with(c("_clean", "_comment"))) |>
   select(!child_date_of_birth) |>
   mutate(current_eligible_vaccination = as.numeric(current_eligible_vaccination)) |>
-  arrange(parent_id, child_id, current_eligible_vaccination) |>
+  arrange(parent_id, child_id, clinic_id, current_eligible_vaccination) |>
   rename(rand = randomisation_outcome, age = current_eligible_vaccination) |>
   # Need to realign SMS and vaccine receipt dates
   mutate(
@@ -37,7 +37,7 @@ dat <- raw_data |>
       # Most often it's just in the subsequent row
       TRUE ~ lead(actual_date_sms_sent)
     ),
-    .by = c(parent_id, child_id)
+    .by = c(parent_id, child_id, clinic_id)
   ) |>
   mutate(
     tt_vax = interval(date_vax_due, date_vax_rec) %/% days(1),
