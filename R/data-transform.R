@@ -25,9 +25,12 @@ dat <- raw_data |>
       # Otherwise should be in subsequent row
       TRUE ~ lead(date_of_vaccination_administration),
     ),
+    # If reception at least 28 days before due date, then set to missing
+    # as must be some alignment issue (e.g. due for 48, but last vax was for 18)
+    # date_vax_rec = if_else(date_vax_rec + 28 < date_vax_due, NA_Date_, date_vax_rec),
     date_sms_due = expected_date_sms_sent,
     date_sms_rec = case_when(
-      # Sometimes actual lines up with expected row
+      # Sometimes actual row lines up with expected row
       abs(expected_date_sms_sent - actual_date_sms_sent) <= 1 ~ actual_date_sms_sent,
       # If there's no change, it must be missing
       lead(actual_date_sms_sent) <= actual_date_sms_sent ~ NA_Date_,
@@ -42,4 +45,47 @@ dat <- raw_data |>
   mutate(
     tt_vax = interval(date_vax_due, date_vax_rec) %/% days(1),
     tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1)
+  ) |>
+  mutate(
+    tt_cens = case_when(
+      age %in% c(2, 4) ~ interval(date_vax_due, date_vax_due + months(1) - days(1)) %/% days(1),
+      age %in% c(6, 12) ~ interval(date_vax_due, date_vax_due + months(5) - days(1)) %/% days(1),
+      age == 18 ~ interval(date_vax_due, date_vax_due + months(29) - days(1)) %/% days(1),
+      age == 48 ~ interval(date_vax_due, date_vax_due + years(1) - days(1)) %/% days(1)
+    ),
+    tt_cens_neg = interval(date_vax_due, date_vax_due - months(1)) %/% days(1),
+    tt_vax_cens = if_else(between(tt_vax, tt_cens_neg, tt_cens), tt_vax, NA_real_),
+    vax_rec = if_else(tt_vax <= tt_cens, 1, 0),
+    vax_rec_ot = case_when(
+      is.na(tt_vax) ~ 0,
+      tt_vax <= 28 ~ 1,
+      TRUE ~ 0
+    )
   )
+
+
+dat_sub <- dat |>
+  filter(!is.na(age))
+
+# Identify "first" encounter for each parent
+dat_first <- dat_sub |>
+  # Want first due vaccine
+  arrange(parent_id, date_vaccine_due) |>
+  mutate(
+    vax_first = if_else(row_number() == 1, 1, 0),
+    .by = parent_id
+  )
+dat_first_sub <- dat_first |>
+  filter(vax_first == 1)
+
+
+# Identify "index" for each parent, which may not be the same thing as first
+dat_index <- dat_first |>
+  # If received vax before eligible for intervention, don't use as the index
+  # as have not actually received an intervention yet.
+  filter(is.na(tt_vax) | tt_vax >= -14) |>
+  mutate(
+    vax_index = if_else(row_number() == 1, 1, 0),
+    .by = parent_id
+  )
+dat_index_sub <- dat_index |> filter(vax_index == 1)
