@@ -4,6 +4,8 @@ library(lubridate)
 library(qs)
 readRenviron(".env")
 
+
+# Raw data ----
 raw_data <- qs::qread(
   file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.qs")
 )
@@ -11,6 +13,8 @@ raw_data <- qs::qread(
 
 # Transform data ----
 dat <- raw_data |>
+  # Filter out the datavation test clinic which accidentally synced.
+  filter(clinic_id != "DVN") |>
   select(!ends_with(c("_clean", "_comment"))) |>
   select(!child_date_of_birth) |>
   mutate(current_eligible_vaccination = as.numeric(current_eligible_vaccination)) |>
@@ -25,9 +29,6 @@ dat <- raw_data |>
       # Otherwise should be in subsequent row
       TRUE ~ lead(date_of_vaccination_administration),
     ),
-    # If reception at least 28 days before due date, then set to missing
-    # as must be some alignment issue (e.g. due for 48, but last vax was for 18)
-    # date_vax_rec = if_else(date_vax_rec + 28 < date_vax_due, NA_Date_, date_vax_rec),
     date_sms_due = expected_date_sms_sent,
     date_sms_rec = case_when(
       # Sometimes actual row lines up with expected row
@@ -47,18 +48,24 @@ dat <- raw_data |>
     tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1)
   ) |>
   mutate(
+    # Positive censoring, time-to-vax limited by the system
     tt_cens = case_when(
-      age %in% c(2, 4) ~ interval(date_vax_due, date_vax_due + months(1) - days(1)) %/% days(1),
+      age %in% c(2, 4) ~ pmax(28, interval(date_vax_due, date_vax_due + months(1) - days(1)) %/% days(1)),
       age %in% c(6, 12) ~ interval(date_vax_due, date_vax_due + months(5) - days(1)) %/% days(1),
       age == 18 ~ interval(date_vax_due, date_vax_due + months(29) - days(1)) %/% days(1),
       age == 48 ~ interval(date_vax_due, date_vax_due + years(1) - days(1)) %/% days(1)
     ),
+    # Negative censoring, unlikely to receive more than 1 month before it's due...
+    # Usually due to a previous vax, e.g. 48-month receipt date is actually for 18-month vaccine
     tt_cens_neg = interval(date_vax_due, date_vax_due - months(1)) %/% days(1),
+    # Apply censoring to time-to-vax
     tt_vax_cens = if_else(between(tt_vax, tt_cens_neg, tt_cens), tt_vax, NA_real_),
-    vax_rec = if_else(tt_vax <= tt_cens, 1, 0),
+    # Any vax received?
+    vax_rec = if_else(!is.na(tt_vax_cens), 1, 0),
+    # Vax received on time?
     vax_rec_ot = case_when(
-      is.na(tt_vax) ~ 0,
-      tt_vax <= 28 ~ 1,
+      is.na(tt_vax_cens) ~ 0,
+      between(tt_vax_cens, -28, 28) ~ 1,
       TRUE ~ 0
     )
   )
@@ -88,4 +95,30 @@ dat_index <- dat_first |>
     vax_index = if_else(row_number() == 1, 1, 0),
     .by = parent_id
   )
-dat_index_sub <- dat_index |> filter(vax_index == 1)
+dat_index_sub <- dat_index |>
+  filter(vax_index == 1)
+
+# Need to exclude duplicate children (same child, different parent)
+dat_index_sub_1 <- dat_index_sub |>
+  filter(n() == 1, .by = child_id)
+dat_index_sub_2 <- dat_index_sub |>
+  filter(n() > 1, .by = child_id) |>
+  arrange(child_id, date_vaccine_due) |>
+  arrange(child_id, date_vax_rec) |>
+  filter(row_number() == 1, .by = child_id)
+dat_index_sub <- bind_rows(dat_index_sub_1, dat_index_sub_2) |>
+  select(
+    parent_id,
+    child_id,
+    clinic_id,
+    rand,
+    age,
+    date_vax_due,
+    date_vax_rec,
+    date_sms_due,
+    date_sms_rec,
+    tt_vax,
+    tt_vax_cens,
+    vax_rec,
+    vax_rec_ot
+  )
