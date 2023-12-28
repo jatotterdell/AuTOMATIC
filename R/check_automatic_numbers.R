@@ -57,7 +57,15 @@ indx_dat <- dedup_index_records(indx_dat, dat)
 indx_dat <- indx_dat |> filter_missing_index_receipts()
 pdue_dat <- get_past_due_data(indx_dat)
 
-cat(paste0("Index:    ", nrow(indx_dat)), paste0("Past due: ", nrow(pdue_dat)), sep = "\n")
+n_rand <- 2128 + 371 + 693 + 529 + 3 + 483 + 631 + 473 + 473 + 446 + 632 + 406 + 392 + 451 + 522 + 428 + 430 + 
+  278
+
+cat(
+  paste0("Randomised: ", n_rand),
+  paste0("Index:    ", nrow(indx_dat)),
+  paste0("Past due: ", nrow(pdue_dat)),
+  sep = "\n"
+)
 
 dat %>%
   group_by(clinic_id) %>%
@@ -72,7 +80,7 @@ dat %>%
 # Permute the arm
 indx_dat %>%
   dplyr::count(randomisation_outcome) %>%
-  mutate(randomisation_outcome = c('1', sample(as.character(2:13), 12))) %>%
+  mutate(randomisation_outcome = c("1", sample(as.character(2:13), 12))) %>%
   arrange(as.integer(randomisation_outcome))
 dat %>%
   dplyr::filter(opted_out == 1) %>%
