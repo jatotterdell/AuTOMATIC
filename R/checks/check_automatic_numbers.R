@@ -7,7 +7,9 @@ for (i in pkgs) {
 
 # Functions ----
 
-source("R/functions.R")
+source("R/middleware/functions.R")
+source("R/middleware/trial_params.R")
+
 readRenviron(".env")
 
 rcon <- redcapAPI::redcapConnection(

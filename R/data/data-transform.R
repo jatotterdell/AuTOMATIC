@@ -4,8 +4,8 @@ library(lubridate)
 library(qs)
 readRenviron(".env")
 
-# Functions ----
 
+# Functions ----
 source(file.path("R", "middleware", "trial_params.R"))
 source(file.path("R", "middleware", "functions.R"))
 
@@ -24,13 +24,14 @@ next_due_date <- function(x, age) {
   nxt <- nxt + days(pmax(0, d - d_nxt))
   return(nxt)
 }
-
 # next_due_date(c(date("2022-12-31"), date("2022-07-31")), c(2, 2))
+
 
 # Raw data ----
 raw_data <- qs::qread(
   file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.qs")
 )
+
 
 # Manual fixes for duplicate child records ----
 # Some children have record at two sites (mostly PDS and SHP)
@@ -75,11 +76,13 @@ raw_data <- raw_data |>
     !(child_id == "DF7C97D6DA89752B8AF6368B41CC99938E3B89310F728C494B5650E25EBDC461" & clinic_id == "PDS"),
     !(child_id == "E763E694AF5D606EDBF93FAC5ED54CDFEDCF8C5C2BA2D675EB6A9AA87ABCD5D8" & clinic_id == "SHP"),
     !(child_id == "EC9350501310FB1B3843ACA1BBAE6B23BB8C8FFEF1C2B73C3EDE7B25C880748C" & clinic_id == "SHP"),
-    !(child_id == "F2E18DDA25603B3F5774D84021D9D91B426ACAE0E7B02BDC06DD98EC91B6328C" & clinic_id == "SHP"),
+    !(child_id == "F2E18DDA25603B3F5774D84021D9D91B426ACAE0E7B02BDC06DD98EC91B6328C" & clinic_id == "SHP")
   )
+
 
 # Middleware index data ----
 idx_dat <- get_index_data(get_processed_data(get_ordered_dat(raw_data), today()))
+
 
 # Transform data ----
 dat <- raw_data |>
@@ -150,6 +153,7 @@ dat <- raw_data |>
   ) |>
   arrange(child_id, date_vax_due)
 
+
 # Analysis dataset ---
 dat_analysis <- dat |>
   select(
@@ -189,6 +193,7 @@ dat_index <- dat_analysis |>
   arrange(date_vax_due) |>
   filter(row_number() == 1, .by = parent_id) |>
   filter(row_number() == 1, .by = child_id)
+
 
 # SCRATCH ----
 
