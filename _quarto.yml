@@ -1,0 +1,15 @@
+project: 
+  execute-dir: project
+  output-dir: "_output"
+
+format: html
+
+engine: knitr
+knitr:
+  opts_chunk: 
+    R.options:
+      width: 180
+
+execute: 
+  warning: false
+  message: false
