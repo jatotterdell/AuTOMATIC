@@ -1,0 +1,19 @@
+---
+title: Clinic Issues
+---
+
+## Early shut-down
+
+Some clinics were shut-down early due to data/implementation issues.
+
+### GUI
+
+GUI was not actually able to provide vaccinations at the site due to no clinician. Therefore GUI was switched off on xxxx-xx-xx.
+
+### SAL
+
+SAL was a constant problem for the project. We decided to switch it off on 2024-01-23 but the system had been down a the site since at least 2024-01-07. Therefore, any vaccinations which were due from 2024-01-07 minus 28 days may not have had a chance to be observed. These should be excluded.
+
+## Intermittent outages
+
+In addition to the early switch-offs there were intermittent outages throughout the project.
