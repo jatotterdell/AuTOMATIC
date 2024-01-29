@@ -51,3 +51,34 @@ tmp |>
   scale_y_continuous(breaks = seq(0, 10000, 1000)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
   labs(x = "REDCap record date", y = "Cumulative number of parents")
+
+
+# Raw data ----
+raw_data <- qs::qread(
+  file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.qs")
+)
+
+# Check randomisation count ---
+pdat <- raw_data |>
+  filter(clinic_id != "DVN") |>
+  arrange(child_id, parent_id, date_vaccine_due) |>
+  filter(row_number() == 1, .by = c(child_id)) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  count(clinic_id, dte2 = date(redcap_dattim)) |>
+  complete(clinic_id, dte2 = seq(min(dte2), max(dte2), by = "day"), fill = list(n = 0)) |>
+  mutate(cn = cumsum(n), .by = clinic_id)
+pdat |>
+  ggplot(aes(dte2, cn)) +
+  geom_step() +
+  facet_wrap(~clinic_id) +
+  scale_x_date("Due date", breaks = "6 months") +
+  labs(y = "Number randomised") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+pdat |>
+  filter(dte2 >= date("2024-01-01")) |>
+  mutate(week = week(dte2)) |>
+  summarise(n = sum(n), cn = cumsum(n), .by = c(clinic_id, week)) |>
+  ggplot(aes(week, n)) +
+  geom_point() +
+  facet_wrap(~clinic_id) +
+  labs(y = "Number randomised (per week)", x = "Week (starting 2024-01-01)")
