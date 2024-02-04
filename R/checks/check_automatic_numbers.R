@@ -60,7 +60,7 @@ indx_dat <- indx_dat |> filter_missing_index_receipts()
 pdue_dat <- get_past_due_data(indx_dat)
 
 n_rand <- 2128 + 371 + 693 + 529 + 3 + 483 + 631 + 473 + 473 + 446 + 632 + 406 + 392 + 451 + 522 + 428 + 430 +
-  457
+  464
 
 cat(
   paste0("Randomised: ", n_rand),
