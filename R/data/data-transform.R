@@ -1,7 +1,9 @@
 # Setup ----
 library(dplyr)
 library(lubridate)
+library(forcats)
 library(qs)
+
 readRenviron(".env")
 
 
@@ -29,7 +31,7 @@ next_due_date <- function(x, age) {
 
 # Raw data ----
 raw_data <- qs::qread(
-  file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.qs")
+  file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.qs")
 )
 
 
@@ -40,9 +42,9 @@ raw_data <- qs::qread(
 # - if they have a vaccination administration record associated with the due date, keep that clinic
 # - otherwise, keep clinic with most recent vaccination
 # - otherwise, arbitrarily just chose one clinic to keep
-# raw_data |>
-#   count(child_id, current_eligible_vaccination) |>
-#   filter(n > 1)
+raw_data |>
+  count(child_id, current_eligible_vaccination) |>
+  filter(n > 1)
 # raw_data |>
 #   filter(child_id == "F2E18DDA25603B3F5774D84021D9D91B426ACAE0E7B02BDC06DD98EC91B6328C") |>
 #   arrange(clinic_id, date_vaccine_due) |>
@@ -63,9 +65,10 @@ raw_data <- raw_data |>
     !(child_id == "4F024090318FEC3A0568E1B7F64B82F45BDA4FF8A644DA226D19EAA3A0CDCEF4" & clinic_id == "PDS"),
     !(child_id == "5CA24854AEBAD354FF21505564EA01F3E5C8810985DCFF9F950D6D184CB734A5" & clinic_id == "PDS"),
     !(child_id == "606C0615336FC171C9A86746AA47C1A662FA87383F7162D18C19483D11709542" & clinic_id == "SHP"),
-    !(child_id == "6272F1566748D0C45E1CC0E564E6F755602CE2E9DC4EE2BD4634EA3EB23428A6" &
-      parent_id == "EDF6BABE60936B9F8F2A92F51282C968A757F4570C57389F3B2EB3125A3C8518" &
-      is.na(current_eligible_vaccination)
+    !(
+      child_id == "6272F1566748D0C45E1CC0E564E6F755602CE2E9DC4EE2BD4634EA3EB23428A6" &
+        parent_id == "EDF6BABE60936B9F8F2A92F51282C968A757F4570C57389F3B2EB3125A3C8518" &
+        is.na(current_eligible_vaccination)
     ),
     !(child_id == "706A3E71B0146B51F800C4A8A6D7FE79DE3436CD25A5156C63F981DDF9987FB1" & clinic_id == "PDS"),
     !(child_id == "7ACB95BF9850B4C68474F2702FF8DB50BDA93C2984D67322D1E1201071F03D88" & clinic_id == "PDS"),
@@ -76,11 +79,17 @@ raw_data <- raw_data |>
     !(child_id == "DF7C97D6DA89752B8AF6368B41CC99938E3B89310F728C494B5650E25EBDC461" & clinic_id == "PDS"),
     !(child_id == "E763E694AF5D606EDBF93FAC5ED54CDFEDCF8C5C2BA2D675EB6A9AA87ABCD5D8" & clinic_id == "SHP"),
     !(child_id == "EC9350501310FB1B3843ACA1BBAE6B23BB8C8FFEF1C2B73C3EDE7B25C880748C" & clinic_id == "SHP"),
-    !(child_id == "F2E18DDA25603B3F5774D84021D9D91B426ACAE0E7B02BDC06DD98EC91B6328C" & clinic_id == "SHP")
+    !(child_id == "F2E18DDA25603B3F5774D84021D9D91B426ACAE0E7B02BDC06DD98EC91B6328C" & clinic_id == "SHP"),
+    !(child_id == "69DE6A27C7411D884002A0277196B4B22491800E81FD38570EE0CB5DB1F1620C" & clinic_id == "PDS"),
+    !(
+      child_id == "45921E33AD72081F69D2A76CE02542FE22FEB8582DEBF062A402332C74D9631E" &
+        parent_id == "B6C3178E7934D190FBBF2DAA1171599886E9AACA72057557382EC9F7A7E6D3C8" &
+        is.na(current_eligible_vaccination)
+    )
   )
 
 
-# Middleware index data ----
+# Middleware index data set ----
 idx_dat <- get_index_data(get_processed_data(get_ordered_dat(raw_data), today()))
 
 
@@ -153,6 +162,16 @@ dat <- raw_data |>
   ) |>
   arrange(child_id, date_vax_due)
 
+qs::qsave(dat, file = file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
+
+
+
+
+
+dat |>
+  select(parent_id, child_id, age, date_vax_due, date_vax_rec, tt_vax) |>
+  filter(!is.na(age)) |>
+  View()
 
 # Analysis dataset ---
 dat_analysis <- dat |>
@@ -183,13 +202,14 @@ dat_analysis <- bind_rows(dat1, dat2, dat3) |>
 # Often, the 2-month vaccination as administered more than 14 days before the due date
 # in which case, the participant could not possibly receive any of the interventions
 # Therefore, if a 2-month vaccine was given more than 14 days early, we won't count it
-# as an index vaccination
-dat_first <- dat_analysis |>
-  arrange(date_vax_due) |>
-  filter(row_number() == 1, .by = parent_id) |>
-  filter(row_number() == 1, .by = child_id)
-dat_index <- dat_analysis |>
-  filter(is.na(tt_vax) | tt_vax >= -14) |>
+# as an index vaccination and that child's 4-month becomes the index vaccination.
+dat_excl <- dat_analysis |>
+  filter(age == 2 & tt_vax < -14) |>
+  select(parent_id, child_id, age) |>
+  mutate(indx_excl = 1)
+dat_analysis_2 <- left_join(dat_analysis, dat_excl, by = c("parent_id", "child_id", "age")) |>
+  filter(is.na(indx_excl))
+dat_index <- dat_analysis_2 |>
   arrange(date_vax_due) |>
   filter(row_number() == 1, .by = parent_id) |>
   filter(row_number() == 1, .by = child_id)
@@ -212,12 +232,7 @@ dat |>
   filter(!is.na(age)) |>
   print(n = Inf)
 
-dat |>
-  filter(any(date(date_vaccine_due) == date("2022-12-31")), .by = child_id) |>
-  select(child_id, age, date_vaccine_due) |>
-  mutate(gap = date(date_vaccine_due) - date(lag(date_vaccine_due)), .by = child_id) |>
-  filter(!is.na(age)) |>
-  print(n = Inf)
+
 
 dat |>
   filter(any(date(date_vaccine_due) == date("2022-12-30")), .by = child_id) |>

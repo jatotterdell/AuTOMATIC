@@ -22,9 +22,9 @@ raw_data <- redcapAPI::exportRecordsTyped(rcon) |>
 # Save raw data to RDS ----
 write_csv(
   raw_data,
-  file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.csv")
+  file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.csv")
 )
 qs::qsave(
   raw_data,
-  file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.qs")
+  file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.qs")
 )
