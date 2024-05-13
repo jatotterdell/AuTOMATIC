@@ -1,4 +1,13 @@
-.env
+*
+!*/
+!*.*
 
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+
+.env
 /.quarto/
 _output
+data
