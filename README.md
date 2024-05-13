@@ -10,7 +10,11 @@ AUTOMATIC_TOKEN = xxx
 AUTOMATIC_RDS = \\shared.sydney.edu.au\research-data\PRJ-AuTOMATIC
 ```
 
-where `xxx` is REDCap API token.
+where `xxx` is REDCap API token and `AUTOMATIC_RDS` is the RDS path.
+
+Randomisation was switched off on 2024-02-26, and so the last randomised parents had children with a vaccination due date of 2024-03-25. To capture follow-up of these vaccinations, the data needed to continue syncronisation with SmartVax. Therefore, the raw data contains vaccinations due after this date. However, such occasions should not be counted as they may have insufficient follow-up to be observed.
+
+The REDCap database was locked on 2024-05-11.
 
 ## Data
 
@@ -31,3 +35,17 @@ The interim analyses only investigated index vaccinations (the first vaccination
 For this reason, for the final analyses, I decided to re-write the data processing to incorporate all vaccine occasions. In doing so, I've consulted what was done for the interims, but may have altered the processing slightly to (hopefully) better handle edge cases. Due to these changes to processing, the final index only analyses may use a slightly different analysis set than what would have been used under the original interim analyses processing.
 
 ## Interventions
+
+For reference, the intervention mapping is
+
+- 0 - control (no SMS message)
+- 1, 2, 3, 4 - SMS sent 14 days before due date
+- 5, 6, 7, 8 - SMS sent on the due date
+- 9, 10, 11, 12 - SMS sent 7 days after the due date
+
+where the messages are:
+
+- 1, 5, 9 - positive
+- 2, 6, 10 - negative
+- 3, 7, 11 - neutral
+- 4, 8, 12 - social norm
