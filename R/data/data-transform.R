@@ -26,13 +26,20 @@ next_due_date <- function(x, age) {
   nxt <- nxt + days(pmax(0, d - d_nxt))
   return(nxt)
 }
-# next_due_date(c(date("2022-12-31"), date("2022-07-31")), c(2, 2))
+# next_due_date(c(date("2022-12-31"), date("2022-12-29"), date("2022-07-31")), c(2, 2, 2))
 
 
 # Raw data ----
 raw_data <- qs::qread(
   file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.qs")
-)
+) |>
+  mutate(
+    date_vaccine_due = as_date(date_vaccine_due),
+    date_of_vaccination_administration = as_date(date_of_vaccination_administration),
+    expected_date_sms_sent = as_date(expected_date_sms_sent),
+    actual_date_sms_sent = as_date(actual_date_sms_sent)
+  ) |>
+  filter(between(date_vaccine_due, as.Date("2021-02-04"), as.Date("2024-03-25")) | is.na(date_vaccine_due))
 
 
 # Manual fixes for duplicate child records ----
@@ -42,9 +49,9 @@ raw_data <- qs::qread(
 # - if they have a vaccination administration record associated with the due date, keep that clinic
 # - otherwise, keep clinic with most recent vaccination
 # - otherwise, arbitrarily just chose one clinic to keep
-raw_data |>
-  count(child_id, current_eligible_vaccination) |>
-  filter(n > 1)
+# raw_data |>
+#   count(child_id, current_eligible_vaccination) |>
+#   filter(n > 1)
 # raw_data |>
 #   filter(child_id == "F2E18DDA25603B3F5774D84021D9D91B426ACAE0E7B02BDC06DD98EC91B6328C") |>
 #   arrange(clinic_id, date_vaccine_due) |>
@@ -88,10 +95,7 @@ raw_data <- raw_data |>
     )
   )
 
-
-# Middleware index data set ----
-idx_dat <- get_index_data(get_processed_data(get_ordered_dat(raw_data), today()))
-
+# Some parents have multiple records which appear to be for the same child at different clinics
 
 # Transform data ----
 dat <- raw_data |>
@@ -133,7 +137,7 @@ dat <- raw_data |>
     tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1)
   ) |>
   mutate(
-    # Positive censoring, if vax too late, could be for the subsequent vaccine, some conservative limits
+    # Positive censoring, if vax is too late, it could be for the subsequent vaccine, some conservative limits
     tt_cens_pos = case_when(
       age %in% c(2, 4) ~ 42,
       age %in% c(6, 12) ~ 142,
@@ -141,14 +145,16 @@ dat <- raw_data |>
     )
   ) |>
   mutate(
-    # Negative censoring, unlikely to receive more than 1 month before it's due...
-    # Usually due to a previous vax, e.g. 48-month receipt date is actually for 18-month vaccine
+    # Negative censoring, unlikely to receive a vaccine more than 1 month before it's due...
+    # Usually negatives are due to a previous vax, e.g. 48-month receipt date is actually for 18-month vaccine
     tt_cens_neg = interval(date_vax_due, date_vax_due - months(1)) %/% days(1),
     # Apply censoring to time-to-vax
     tt_vax_cens = if_else(between(tt_vax, tt_cens_neg, tt_cens_pos), tt_vax, NA_real_),
     # Any vax received?
     vax_rec = if_else(!is.na(tt_vax_cens), 1, 0),
     # Vax received on time?
+    # I currently count them as "on time" if they are 28 days either side of the due date
+    # This is arbitrary. Could be, say, (-14, 28), or (-21, 28) etc.
     vax_rec_ot = case_when(
       is.na(tt_vax_cens) ~ 0,
       between(tt_vax_cens, -28, 28) ~ 1,
@@ -162,140 +168,5 @@ dat <- raw_data |>
   ) |>
   arrange(child_id, date_vax_due)
 
+
 qs::qsave(dat, file = file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
-
-
-
-
-
-dat |>
-  select(parent_id, child_id, age, date_vax_due, date_vax_rec, tt_vax) |>
-  filter(!is.na(age)) |>
-  View()
-
-# Analysis dataset ---
-dat_analysis <- dat |>
-  select(
-    parent_id, child_id, clinic_id, rand, ctrl,
-    age, date_vax_due, date_vax_rec, date_sms_due, date_sms_rec,
-    tt_vax, tt_vax_cens, tt_sms, vax_rec, vax_rec_ot, vax_rec_ot_alt
-  ) |>
-  filter(!is.na(age))
-# Exclude vaccinations which occur after a missed 2-month vaccination as
-# no SMS's are sent for those occasions
-dat1 <- dat_analysis |>
-  filter(!any(age == 2 & lead(age) == 6), .by = child_id)
-dat2 <- dat_analysis |>
-  filter(any(age == 2 & is.na(lead(age))), .by = child_id)
-dat3 <- dat_analysis |>
-  filter(any(age == 2 & lead(age) == 6), .by = child_id) |>
-  filter(age == 2)
-dat_analysis <- bind_rows(dat1, dat2, dat3) |>
-  arrange(child_id, parent_id, clinic_id, date_vax_due) |>
-  filter(!is.na(age)) |>
-  mutate(
-    vax_first = if_else(row_number() == 1, 1, 0), .by = child_id
-  )
-
-
-# Index vaccnations ----
-# Often, the 2-month vaccination as administered more than 14 days before the due date
-# in which case, the participant could not possibly receive any of the interventions
-# Therefore, if a 2-month vaccine was given more than 14 days early, we won't count it
-# as an index vaccination and that child's 4-month becomes the index vaccination.
-dat_excl <- dat_analysis |>
-  filter(age == 2 & tt_vax < -14) |>
-  select(parent_id, child_id, age) |>
-  mutate(indx_excl = 1)
-dat_analysis_2 <- left_join(dat_analysis, dat_excl, by = c("parent_id", "child_id", "age")) |>
-  filter(is.na(indx_excl))
-dat_index <- dat_analysis_2 |>
-  arrange(date_vax_due) |>
-  filter(row_number() == 1, .by = parent_id) |>
-  filter(row_number() == 1, .by = child_id)
-
-
-# SCRATCH ----
-
-# Children who came in too early to get intervention
-dat_analysis |>
-  filter(tt_vax_cens < -14) |>
-  print(n = Inf)
-
-# Days between due dates
-# What is the SmartVax logic here?
-# Suspect it always uses the 2-mont has the reference
-dat |>
-  filter(any(day(date_vaccine_due) == 31), .by = child_id) |>
-  select(child_id, age, date_vaccine_due, tt_cens) |>
-  mutate(gap = date(date_vaccine_due) - date(lag(date_vaccine_due)), .by = child_id) |>
-  filter(!is.na(age)) |>
-  print(n = Inf)
-
-
-
-dat |>
-  filter(any(date(date_vaccine_due) == date("2022-12-30")), .by = child_id) |>
-  select(child_id, age, date_vaccine_due) |>
-  mutate(gap = date(date_vaccine_due) - date(lag(date_vaccine_due)), .by = child_id) |>
-  filter(!is.na(age)) |>
-  print(n = Inf)
-
-dat |>
-  filter(any(date(date_vaccine_due) == date("2022-08-31")), .by = child_id) |>
-  select(child_id, age, date_vaccine_due) |>
-  mutate(gap = date(date_vaccine_due) - date(lag(date_vaccine_due)), .by = child_id) |>
-  filter(!is.na(age)) |>
-  print(n = Inf)
-
-dat_sub <- dat |>
-  filter(!is.na(age))
-
-# Identify "first" encounter for each parent
-dat_first <- dat_sub |>
-  # Want first due vaccine
-  arrange(parent_id, date_vaccine_due) |>
-  mutate(
-    vax_first = if_else(row_number() == 1, 1, 0),
-    .by = parent_id
-  )
-dat_first_sub <- dat_first |>
-  filter(vax_first == 1)
-
-
-# Identify "index" for each parent, which may not be the same thing as first
-dat_index <- dat_first |>
-  # If received vax before eligible for intervention, don't use as the index
-  # as have not actually received an intervention yet.
-  filter(is.na(tt_vax) | tt_vax >= -14) |>
-  mutate(
-    vax_index = if_else(row_number() == 1, 1, 0),
-    .by = parent_id
-  )
-dat_index_sub <- dat_index |>
-  filter(vax_index == 1)
-
-# Need to exclude duplicate children (same child, different parent)
-dat_index_sub_1 <- dat_index_sub |>
-  filter(n() == 1, .by = child_id)
-dat_index_sub_2 <- dat_index_sub |>
-  filter(n() > 1, .by = child_id) |>
-  arrange(child_id, date_vaccine_due) |>
-  arrange(child_id, date_vax_rec) |>
-  filter(row_number() == 1, .by = child_id)
-dat_index_sub <- bind_rows(dat_index_sub_1, dat_index_sub_2) |>
-  select(
-    parent_id,
-    child_id,
-    clinic_id,
-    rand,
-    age,
-    date_vax_due,
-    date_vax_rec,
-    date_sms_due,
-    date_sms_rec,
-    tt_vax,
-    tt_vax_cens,
-    vax_rec,
-    vax_rec_ot
-  )
