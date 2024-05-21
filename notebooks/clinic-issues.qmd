@@ -8,12 +8,12 @@ Some clinics were shut-down early due to data/implementation issues.
 
 ### GUI
 
-GUI was not actually able to provide vaccinations at the site due to no clinician. Therefore GUI was switched off on xxxx-xx-xx.
+GUI was not actually able to provide vaccinations at the site due to no clinician. Therefore randomisation at GUI was switched off on xxxx-xx-xx.
 
 ### SAL
 
-SAL was a constant problem for the project. We decided to switch it off on 2024-01-23 but the system had been down a the site since at least 2024-01-07. Therefore, any vaccinations which were due from 2024-01-07 minus 28 days may not have had a chance to be observed. These should be excluded.
+SAL was a constant problem for the project. We decided to switch it off on 2024-01-23 but the system had been down at the site since at least 2024-01-07. Therefore, any vaccinations which were due from 2024-01-07 minus 28 days may not have had a chance to be observed.
 
 ## Intermittent outages
 
-In addition to the early switch-offs there were intermittent outages throughout the project.
+In addition to the early switch-offs there were intermittent outages throughout the project. For the most part, we just allow for these as part of the system being used, but may investigate excluding them as well. Such instances will be listed here.
