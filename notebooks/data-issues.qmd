@@ -12,9 +12,11 @@ The SmartVax system only ever stores a snapshot of a childs current vaccination 
 
 As a bit of a run through of how the system works...
 
-A child enters the system when they are 28 days out from their next due vaccination. If this is their first vaccination (2 months) then `date_of_vaccination_administration` is empty,  `date_vaccine_due` is the due date of this 2-month vaccination, and `current_eligible_vaccination` is equal to 2. Lets say the due date is 2023-01-01. If they receive the vaccine on the due date, then `date_of_vaccination_administration = 2023-01-01` and the child exits the system. They re-enter the system when their 4-month vaccine is due (2023-03-01) but `date_of_vaccination_administration` is still equal to 2023-01-01 until they receive their new vaccine. If they never receive it at the site, then this value is not updated and stays as 2023-01-01. In this manner `date_of_vaccination_administration` is really the *last* (most recent) date of vaccination administration.
+A child enters the system when they are 28 days out from their next due vaccination. If this is their first vaccination (2 months) then `date_of_vaccination_administration` is empty,  `date_vaccine_due` is the due date of this 2-month vaccination, and `current_eligible_vaccination` is equal to 2. Lets say the due date is 2023-01-01. If they receive the vaccine on the due date, then `date_of_vaccination_administration = 2023-01-01` and the child exits the system. They re-enter the system when their 4-month vaccine within 28 days of the due date (due date is 2023-03-01, they would "reappear" in SmartVax on 2023-02-01) but `date_of_vaccination_administration` is still equal to 2023-01-01 until they receive their new vaccine. If they never receive it at the site, then this value is not updated and stays as 2023-01-01. In this manner `date_of_vaccination_administration` is really the *last* (most recent) date of vaccination administration that occurred at the site. We do not know if this was actually for the vaccination occassion we care about, but we assume that it is, out of necessity.
 
 Additionally, when the child receives their 2-month vaccination `current_eligible_vaccination` changes to be empty, and so the `date_of_vaccination_administration` for that 2-month vaccine gets attached to a record with `current_eligible_vaccination = ""` in the database. When they re-enter the system for their 4-month vaccination, then `date_of_vaccination_administration` for `current_eligible_vaccination = 4` is actually their **2-month** vaccination date, not their 4-month date. In this manner there is always a lag between the system dates for due dates and administration dates.
+
+The easiest way to understand some of the challenges is to look at some examples.
 
 ## The raw data
 
@@ -30,13 +32,25 @@ readRenviron(".env")
 ```{r}
 #| label: raw-data
 raw_data <- qs::qread(
-  file.path(Sys.getenv("AUTOMATIC_RDS"), "redcap-data.qs")
-)
+  file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.qs")
+) |>
+  mutate(
+    date_vaccine_due = as_date(date_vaccine_due),
+    date_of_vaccination_administration = as_date(date_of_vaccination_administration),
+    expected_date_sms_sent = as_date(expected_date_sms_sent),
+    actual_date_sms_sent = as_date(actual_date_sms_sent)
+  ) |>
+  arrange(child_id, date_vaccine_due)
+
+dat <- qs::qread(
+  file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs")
+) |>
+  filter(!is.na(age))
 ```
 
 ### Alignment Issue
 
-Here is an example of the relevant fields appear in the raw middleware (REDCap) data for a single child...
+Here is an example of how the relevant fields appear in the raw middleware (REDCap) data for a single child...
 
 ```{r}
 #| label: raw-example-1
@@ -58,11 +72,11 @@ raw_data |>
 
 A few things to note:
 
-- you should observe there is misalignment of the due dates and the received dates (for both SMS and vaccine) as outlined previously
-- you should note that the `current_eligible_vaccination = NA` record tracks the most up to date information (e.g. `redcap_lastmod`)
-- you should note that this information generally trickles through to the appropriate record as desired, apart from the noted misalignment
+- there is misalignment of the due dates and the received dates (for both SMS and vaccine) as outlined previously
+- the `current_eligible_vaccination = NA` record tracks the most up to date information (e.g. look at `redcap_lastmod`)
+- this information generally trickles through to the appropriate record as desired, apart from the noted misalignment
 
-So generally, we can just apply a `lead` to the SMS send date and the vaccine recieved date to realign the records, but with some exceptions.
+So for the most part, we can just apply a `lead` to the SMS send date and the vaccine recieved date to realign the records, but there are some exceptions.
 
 Take another example
 
@@ -84,7 +98,7 @@ raw_data |>
   print(width = Inf)
 ```
 
-Note in this example that there was no record of the 6-month vaccine receipt and that some SMS messages were never sent because the vaccine was received prior to the SMS send date. So we want the logic to determine that the 6-month vaccination was missed and set that date to `NA`.
+Note in this example that there was no record of the 6-month vaccine receipt. So we want the logic to determine that the 6-month vaccination was missed and set that date to `NA`. So in some cases, it is necessary to check for changes in `date_of_vaccination_administration` compared to the previous record. Also note that some SMS messages were never recorded as having been sent because the vaccine was received prior to the SMS send date.
 
 Another example
 
@@ -105,7 +119,9 @@ raw_data |>
   arrange(redcap_lastmod)
 ```
 
-This child was in the SmartVax system because they had received a 2-month vaccination at the site (2021-11-11). However, they received no further vaccinations at that site. Also there is no record of the 18-month SMS having been sent, however it's unclear if that is because it was not sent, or if that information just has not yet filetered through to the system. E.g. note that the `current_eligible_vaccination = NA` record is not the most up to date record in this case. The information might not filter through until they become due for their 48-month vaccination. For this infant we would want all their vaccination dates to be missing. This is a pretty common occurence in the data (had 2-month at the site but receive no further vaccines at the site).
+This child was in the SmartVax system because they had received a 2-month vaccination at the site (presumably on 2021-11-11). However, they received no further vaccinations at that site. Despite this, they stay in the system anyway due to the fact that a 2-month was received. 
+
+Note also there is no record of the 18-month SMS having been sent, however it's unclear if that is because it was not sent, or if that information just has not yet filetered through to the system. E.g. note that the `current_eligible_vaccination = NA` record is not the most up to date record in this case. The information might not filter through until they become due for their 48-month vaccination. For this infant we would want all their vaccination dates to be missing. This is a pretty common occurence in the data (child had 2-month at the site but receive no further vaccines at the site).
 
 ### Missing records
 
@@ -128,9 +144,9 @@ raw_data |>
   arrange(redcap_lastmod)
 ```
 
-This child was due for their 2-month vaccination at the site on 2021-04-10, but they never received it at the site. Due to this, they dropped out of the site system. However, it looks like they eventually did receive a 6-month vaccination at the site (`date_of_vaccination_administration = 2021-08-16`) which caused them to re-enter the system when they were due for their 12-month vaccine. They then received their 12 and 18-month vaccination. Presumably, since they dropped out of the system they were not sent an SMS for their 4 or 6 month vaccinations, so we would not want to include those occassions, however, need to appropriately skip the dates to ensure the missingness is captured. E.g. 2-month should be missing, not `2021-08-16`.
+This child was due for their 2-month vaccination at the site on 2021-04-10, but they never received it at the site. Due to this, they dropped out of the site system. However, it looks like they eventually did receive a 6-month vaccination at the site (`date_of_vaccination_administration = 2021-08-16`) which caused them to re-enter the system when they were due for their 12-month vaccine. They then received their 12 and 18-month vaccination. Presumably, since they dropped out of the system they were not sent an SMS for their 4 or 6 month vaccinations, so we would not want to include those occassions, however, we need to appropriately skip the dates to ensure the missingness is captured. E.g. 2-month should be missing, not `2021-08-16`.
 
-Another common occurence is infants who missed their 2-month vaccination and so do not re-enter the system.
+Another common occurence is infants who missed their 2-month vaccination and never re-enter the system (presumably because no future vaccinations have been received at the site).
 
 ```{r}
 #| label: raw-example-5
@@ -157,6 +173,7 @@ raw_data |>
   filter(any(current_eligible_vaccination == 2 & lead(current_eligible_vaccination) == 6), .by = child_id) |>
   select(
     child_id,
+    randomisation_outcome,
     current_eligible_vaccination,
     expected_date_sms_sent,
     actual_date_sms_sent,
@@ -166,15 +183,17 @@ raw_data |>
   arrange(child_id, date_vaccine_due)
 ```
 
-Note that if a child misses the 2-month vaccination, then although they re-enter the system, no SMS's are sent (`actual_date_sms_sent`). So if a child misses their 2-month vaccination, we may want to exclude all of their future vaccinations when we attempt to analyse all vaccination occasions.
+Note that if a child misses the 2-month vaccination, then although they re-enter the system, but records that SMS's have been sent (`actual_date_sms_sent`) are not always present. So if a child misses their 2-month vaccination, I don't know if future SMS's are sent or not, perhaps they are, but the record is missing for some reason.
 
 So to summarise the state of play, here are some common occurences for infants who enter the study when their 2-month vaccination is due:
 
 - a child has a record for every vaccination occasion at the site because they received a 2-month vaccination at the site
 - a child has a record for only the 2-month occasion at the site, because the 2-month vaccination was not received at the site, and no future vaccinations were administered at the site
-- a child has interim missingness of vaccination occasions at the site, because their 2-month vaccination was not received at the site, but some future vaccination *was* administered at the site, so they re-entered the system. In which case we may want to exclude all but the 2-month as no SMS will have been sent.
+- a child has interim missingness of vaccination occasions at the site, because their 2-month vaccination was not received at the site, but some future vaccination *was* administered at the site, so they re-entered the system.
 
-Some infants enter the study for a later vaccination occassion (4, 6, 12, 18, 48), and the above logic may again apply, except they they will have no records for vaccination occasions prior to study entry.
+Some infants enter the study for a later vaccination occassion (4, 6, 12, 18, 48), and the above logic may again apply, except they they will have no records for vaccination occasions prior to their study entry.
+
+So, all of this is pretty messy as far as understand who is and isn't actually receiving SMS's. It's also just messy when trying to process the data.
 
 ---
 
@@ -197,7 +216,7 @@ raw_data |>
   arrange(redcap_lastmod)
 ```
 
-What about this next one?
+However, what about this next one?
 
 ```{r}
 #| label: raw-example-7
@@ -216,39 +235,68 @@ raw_data |>
   arrange(redcap_lastmod)
 ```
 
-It looks like they missed their 2-month (due 2022-05-21) but received their 4-month late (2022-08-12, would have been due 2022-07-21). However, was it a late 4-month or an early 6-month (due 2022-09-21) given that there is then no record of a 6-month vaccination (next occurring in 2023-03-28 for 12-month vaccine due on 2023-03-07). 
+It looks like they missed their 2-month (due 2022-05-21) but received their 4-month late (2022-08-12, would have been due 2022-07-21). However, was it a late 4-month or an early 6-month (due 2022-09-21) given that there is then no record of a 6-month vaccination (next occurring in 2023-03-28 for 12-month vaccine due on 2023-03-07). Who knows?
 
 As a general rule, given that early vaccinations are unlikely, maybe we should just choose to associate the vaccination with the previous due date unless the date of vaccination is very close to or after the next due date. For example, if 4-month due on 2023-03-01 but no vaccination record until 2023-04-30 and their 6-month vaccination due on 2023-05-01 then assume that it was their 6-month vaccine and not their 4-month, unless their was also a subsequent 6-month occurrence. But if vaccination record was 2023-04-10, then probably associate with the 4-month due date.
 
-Additionally, there may be cases of a long lapse between vaccinations, and when they do eventually come in for one, it may be to catch up rather than to receive the next scheduled dose.
+Or what about this one...
+```{r}
+raw_data |>
+  filter(child_id == "26F769B5B8CCE21F1DD5981FBDD0D998202B705700FD94E775F76304BBA5E0A2") |>
+  select(
+    redcap_dattim,
+    redcap_lastmod,
+    current_eligible_vaccination,
+    expected_date_sms_sent,
+    actual_date_sms_sent,
+    date_vaccine_due,
+    date_of_vaccination_administration
+  ) |>
+  arrange(redcap_lastmod)
+```
 
-So some of this is up to interpretation, and it is difficult to specify general logic that handles every case correctly. But there are also too many children to run through all of them and handle each specific case uniquely. Therefore, generally, the `lead` logic will be assumed to apply, but obvious errors (e.g. vax which are > 365 days late or more than 28 days early etc) will be identified and dealt with as well as possible. Hopefully, any missed inconsistencies just "come out in the wash" due to the randomisation.
+This looks like the vaccination which occurred on 2021-11-05 was probably a late 4-month (due 2021-10-03) rather than an early 6-month( due 2021-12-03). However, to align this records would require some type of conditional logic which skips a record under some circumstances. I think it's difficult to setup the logic for this to handle all possible scenarios. E.g. what if instead of vaccination on 2021-11-05 it was 2021-11-25. Would it still most likely be for 4-month or for 6-month? I don't know.
+
+So some of this is up to interpretation, and it seems difficult to specify general logic that handles every case correctly. But there are also too many children to run through all of them and handle each specific case uniquely. Therefore, generally, the `lead` logic will be assumed to apply, but obvious errors (e.g. vax which are > 365 days late or more than 28 days early etc) will be identified and dealt with as well as possible. Hopefully, any inconsistencies for vaccination dates just "come out in the wash" due to the randomisation.
 
 ::: {.callout-note}
 
-We do not expect absolute vaccination rates to be *high* in the data, because there are so many infants who never come into a clinic for their 2-month vaccine, or they do come in for their 2-month vaccine but go elsewhere for the remainder of their vaccines. It is not that children are not getting their vaccinations, it's just that they are not necessarily getting them at the sites which have them in their system. This means it is a bit challenging to interpret the effect of the intervention. It is really a question of whether it makes them more likely to get vaccinated on time at the specific site rather than vaccinated on time in general. So the event of interest might be thought of as: vaccinated on time at the specific site (1) versus (0) which comprises any of:
+As an aside, note that we do not expect absolute vaccination rates to be *high* in the data, because there are so many infants who never come into a clinic for their 2-month vaccine, or they do come in for their 2-month vaccine but go elsewhere for the remainder of their vaccines. It is not that children are not getting their vaccinations, it's just that they are not necessarily getting them at the sites which have them in their system. This means it is a bit challenging to interpret the effect of the intervention. It is really a question of whether it makes them more likely to get vaccinated on time at the specific site rather than vaccinated on time in general. So the event of interest might be thought of as: vaccinated on time at the specific site (1) versus (0) which comprises any of:
 
 - vaccinated late at the specific site
 - vaccinated elsewhere (either late or on time)
 - not vaccinated at all
 
-This was noted at the design stage as a limitation of the study.
+This was noted at the design stage as a limitation of the study and the system for collecting the data. Not much to be done about it.
 
 :::
 
 ### System drop-out issue
 
-The system works based on months. For example, if a child is due for their 2-month on 2023-01-01, then they will be due for:
+A few other considerations.
 
+Firstly, I had originally thought that the logic avoids due dates on weekends, but that is not the case. All days of the week are present in the data, and there doesn't seem to be any adjustment to avoid due dates on weekends.
+
+```{r}
+raw_data |>
+  transmute(wd = wday(date_vaccine_due)) |>
+  count(wd)
+```
+
+So all days of the week appear to be treated equally.
+
+Next, refer back to the background, and note how infants enter and leave the SmartVax system (enter 28 days before due date, exit either when vaccine is received, or within 28 days of the next due date). The due-date system roughly works based on months. For example, if a child is due for their 2-month on 2023-01-01, then they will be due for:
+
+- 2-month on 2023-01-01
 - 4-month on 2023-03-01
 - 6-month on 2023-05-01
 - 12-month on 2023-11-01
 - 18-month on 2024-05-01
 - 48-month on 2026-11-01
 
-This means that, if they don't receive their 2-month vaccine prior to 2023-02-01 then they drop out of the system, as on that date they become eligible for their 4-month and have missed their 2-month at the site.
+If the child was vaccinated befroe 2023-02-01, then they re-enter the system 28 days before 2023-03-01 (i.e. 2023-02-01). However, if they don't receive their 2-month vaccine prior to 2023-02-01 then they drop out of the system altogether, as they considered to have have missed their scheduled 2-month at the site.
 
-The child below stayed in the system for their 4-month vaccination because they received the 2-month just in time (before 2021-09-10). If they had instead received it on 2021-09-10 then presumably they would not have a 4-month record in the system.
+As an example, the child below stayed in the system for their 4-month vaccination because they received the 2-month just in time (before 2021-09-10). If they had instead received it on 2021-09-10 then presumably they would not have a 4-month record in the system.
 
 ```{r}
 raw_data |>
@@ -257,7 +305,7 @@ raw_data |>
   select(current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration)
 ```
 
-For example, the following child recieved a vaccination on 2022-01-11 when it was due on 2022-12-11. Therefore, they dropped out of the system and have no 4-month record.
+The following child recieved a vaccination on 2022-01-11 when it was due on 2022-12-11. This is 1 day too late in the system. Therefore, they dropped out of the system and have no 4-month record. However, they do have subsequent vaccination records because a vaccine was recorded at the site.
 
 ```{r}
 raw_data |>
@@ -266,79 +314,125 @@ raw_data |>
   select(current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration)
 ```
 
-Note that this only occurs for the 2-month vaccination. Once the 2-month or any subsequent has been received, all future occassions are then included in the system (e.g. `01D6C2571704457B50D248620658A15E23C015062A0746D3569CD4A143A0D088` received no vaccinations other than the 2-month but have a record for all of them).
-
-So, how should we handle time to vaccination? Well, the maximum time to vaccination we should probably allow is:
-
-- for 2-month and 4-month, `date_vaccine_due + months(1) - days(1)`
-- for 6-month, and 12-monyh `date_vaccine_due + months(5) - days(1)`
-- for 18-month, `date_vaccine_due + months(29) - days(1)`
-
-So if time to vaccination exceeds this date, then set it to missing and they never received that vaccination at that site.
-
-However, this then introduces issues with dates. E.g. what if the due date is 2023-01-31? Then 2023-01-31 + 1 month is 2023-02-31? What does SmartVax do in this situation?
-
-It looks as though some weird logic is applied. If a vaccine is due on 2022-12-31 then their next due date is 2023-03-03, a difference of 62 days. However, their next due date then reverts back to the 31 of the month. But if the month has no 31 (e.g. April) then it is set to the first of the next month (2023-05-01).
+I had thought that once the 2-month or any subsequent has been received at any time, all future occassions are then included in the system irrespective of whether they are missed or not (e.g. `01D6C2571704457B50D248620658A15E23C015062A0746D3569CD4A143A0D088` received no vaccinations other than the 2-month but have a record for all of them). I don't know why this is the logic, and I'm not sure if this is due to SmartVax or the middleware.
 
 ```{r}
 raw_data |>
-  filter(any(
-    (date_vaccine_due == date("2022-12-31") & current_eligible_vaccination %in% c(2, 4)) |
-    (date_vaccine_due == date("2022-08-31") & current_eligible_vaccination %in% c(6))
-  ), .by = child_id) |>
+  filter(child_id == "01D6C2571704457B50D248620658A15E23C015062A0746D3569CD4A143A0D088") |>
+  arrange(date_vaccine_due) |>
+  select(current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration)
+```
+
+However, there appears to be instances when this is not the case. This child "missed" (was late) for their 4-month vaccination, therefore they dropped out and there is no 6-month record, but  there is a 12 and 18 month record.
+
+```{r}
+raw_data |>
+  filter(child_id == "BD3826C2BC1B5F3715752C8FA1065397B549E7D8BCF6FFCEDBEA8F53241E9BDB") |>
+  arrange(date_vaccine_due) |>
+  select(current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration)
+```
+
+So I don't know exactly what determines whether someone stays in the system or drops out of the system. But I think it's going to get too messy to try and take any of this into consideration. My approach will be to just analyse what's available without considering whether an infant is "in the system" or not.
+
+```{r}
+id_checks <- raw_data |>
+  mutate(tt = lead(date_of_vaccination_administration) - date_vaccine_due) |>
+  filter(tt > months(1) & current_eligible_vaccination == 2, .by = child_id) |>
+  pull(child_id)
+raw_data |>
+  filter(child_id %in% id_checks) |>
   arrange(child_id, date_vaccine_due) |>
-  select(current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration) |>
-  print(n = Inf)
+  select(child_id, current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration) |>
+  mutate(date_vaccine_due + months(1))
 ```
 
-I had thought that the logic avoids due dates on weekends, but that is not the case. All days of the week are present in the data.
+
+For secondary outcomes, "time to vaccination" is of interest (rather than just vaccination within 28 days of the due date). How should we handle *time to vaccination* given that children are only eligible for the vaccination up to a fixed point in time. Well, the maximum time to vaccination we should probably allow is:
+
+- for 2-month and 4-month, `date_vaccine_due + months(1) - days(1)` (after this they become due for the next one)
+- for 6-month, and 12-monyh `date_vaccine_due + months(5) - days(1)` (after this they become due for the next one)
+- for 18-month, `date_vaccine_due + months(29) - days(1)`  (after this they become due for 48-month)
+- for 48-month, could presumably be anything, maybe up to `date_vaccine_due + years(1)`.
+
+So if time to vaccination exceeds this date, then set it to missing and they never received that vaccination at that site. To simplify things, we could just apply the `date_vaccine_due + weeks(4)` logic to all the vaccinations, in which case we really just considering time to vaccination up to 4 weeks after the due date. But this throws away later valid vaccinations and their timings.
+
+The "month" logic that SmartVax uses introduces some problems if we try to define a "maximum allowable time to vaccination". For example, if the 2-month vaccination is due on 2022-12-31 then when is the 4-month vaccination due? Is it 2023-02-28, or 2023-03-01?. Turns out it is neither.
 
 ```{r}
 raw_data |>
-  transmute(wd = wday(date_vaccine_due)) |>
-  count(wd)
+  filter(any(current_eligible_vaccination == 2 & date_vaccine_due == "2022-12-31"), .by = child_id) |>
+  select(parent_id, child_id, current_eligible_vaccination, date_vaccine_due) |>
+  filter(child_id == "9600367655A8A7B8351D7E90FE5F704BB513A99885B17DE6CFC1D8654A4FA174") |>
+  arrange(date_vaccine_due)
 ```
 
-So what do these differences look like more generally?
+The 4-month is due on 2023-03-03 and the 6-month due on 2023-05-01. 
+
+What if the due date was 2022-12-30?
 
 ```{r}
 raw_data |>
-  arrange(child_id, clinic_id, date_vaccine_due) |>
-  mutate(
-    d = date(date_vaccine_due) - lag(date(date_vaccine_due)),
-    .by = c(child_id, clinic_id)
-  ) |>
-  select(current_eligible_vaccination, d) |>
-  filter(!is.na(d)) |>
-  count(current_eligible_vaccination, d) |>
-  print(n = Inf)
+  filter(any(current_eligible_vaccination == 2 & date_vaccine_due == "2022-12-30"), .by = child_id) |>
+  select(parent_id, child_id, current_eligible_vaccination, date_vaccine_due) |>
+  filter(child_id == "981C18B5D1168B78FCB8342AC95D1B21F1F79234E0B7E87BCD328F36EFD13C61") |>
+  arrange(date_vaccine_due)
 ```
 
-It appears to be conditional on month, e.g. 4 and 6 month mostly either 59, 61, or 62 days.
+The 4-month is due on 2023-03-02 and the 6-month on 2023-04-30.
 
-So why do the different intervals occur? Presumably these are all due to vaccinations due on 29/30/31 of the month which may not occur in the next month. It would be useful to clarify with Ian what the logic for the next due date is. I imagine it's obvious, but I am struggling to reverse engineer it from the information I have. E.g. a due date in March is sometimes followed by a difference of 59 days, and sometimes by 61 days or 62 days. Is it always in reference to the 2-month due date, not the preceding due date? So if 2-month was on 2022-12-31 then all future are scheduled for the 31 of the month, unless the month has fewer then 31 days in which case some additional logic is applied (e.g. add 1 day).
+Finally, what if 2022-12-29?
 
 ```{r}
 raw_data |>
-  arrange(child_id, clinic_id, date_vaccine_due) |>
-  mutate(
-    ld = lag(date(date_vaccine_due)),
-    d = date(date_vaccine_due) - ld,
-    .by = c(child_id, clinic_id)
-  ) |>
-  filter(!is.na(d)) |>
-  count(current_eligible_vaccination, d, m = month(ld)) |>
-  arrange(current_eligible_vaccination, m, d) |>
-  tidyr::pivot_wider(names_from = m, values_from = n) |>
-  filter(current_eligible_vaccination %in% c(4, 6)) |>
-  print(n = Inf)
+  filter(any(current_eligible_vaccination == 2 & date_vaccine_due == "2022-12-29"), .by = child_id) |>
+  select(parent_id, child_id, current_eligible_vaccination, date_vaccine_due) |>
+  filter(child_id == "4C0017CF589A70A92EB4BDDF6002843586B3FDBC38B332013BB01146B6EEF86E") |>
+  arrange(date_vaccine_due)
 ```
+
+The 4-month is due on 2023-03-01 and the 6-month on 2023-04-29.
+
+So, all the due dates are taken relative to 2-month due date. It is either the same day of month, if it exists, or some future day if it doesn't, where the difference in days is added.
+
+This is only a problem for analyses of "time to vaccination", where the maximum possible time to vaccination is finite, and depends on the original 2-month due date. To avoid issues with this, I considered a cap of 4 weeks on time to vaccination if it's a 2 or 4 month vaccination, and a cap of 6-weeks for all others (just for simplicity, could make it longer, e.g. 17 weeks or something for 6 and 12 month).
 
 ### Non-unique parent/child issue
 
-Another issue is that the same parent/child may appear at multiple clinics. This is mostly an issue for `PDS` and `SHP` which are perhaps nearby each other, and a child may attend either of these clinics for any given vaccination. Presumably we don't want to count them if they received the SMS from PDS but attended for the vaccination at SHP or vice versa. But it's not entirely clear if these are just data issues or actual attendance at multiple sites.
+Another issue is that the same parent/child may appear at multiple clinics. This can occur in different ways. This is mostly an issue for `PDS` and `SHP` which are perhaps nearby each other, and a child may attend either of these clinics for any given vaccination. Presumably we don't want to count them if they received the SMS from PDS but attended for the vaccination at SHP or vice versa. But it's not entirely clear if these are just data issues or actual attendance at multiple sites.
 
-Easiest solution may be to exclude any child who attends multiple sites (looks only ~ 60 of them). Or just ignore that these data are reportedly from two different sites.
+One possibility is that *the same scheduled vaccination* may be due at two different clinics due to a different parent at each site.
+
+```{r}
+raw_data |>
+  count(child_id, current_eligible_vaccination) |>
+  filter(n > 1)
+```
+
+For example,
+
+```{r}
+raw_data |>
+  filter(child_id == "0D87620BA41009A5E71E739E61629A7E9B1362B064E576841DCE734A9E38B022") |>
+  select(parent_id, child_id, clinic_id, current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration)
+```
+
+```{r}
+#| label: non-distinct-example-4
+raw_data |>
+  filter(child_id == "706A3E71B0146B51F800C4A8A6D7FE79DE3436CD25A5156C63F981DDF9987FB1") |>
+  select(parent_id, child_id, clinic_id, current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration)
+```
+
+```{r}
+#| label: non-distinct-example-5
+raw_data |>
+  filter(child_id == "E763E694AF5D606EDBF93FAC5ED54CDFEDCF8C5C2BA2D675EB6A9AA87ABCD5D8") |>
+  select(parent_id, child_id, clinic_id, current_eligible_vaccination, date_vaccine_due, date_of_vaccination_administration)
+```
+
+Given there are only a few cases of this, I manually check these and choose to keep only one on the basis of either: the one where vaccination did in fact occur (if there was one), or arbitrarily if no vaccinations occurred. See `data/data-transform.R` for these manual exclusions.
+
+Alternatively, the schedueled vaccinations may be distinct, but the site may change over time.
 
 ```{r}
 #| label: parent-child-clinic-nondistinct
@@ -365,212 +459,44 @@ raw_data |>
   print(width = Inf)
 ```
 
-In some cases only one of the vaccinations may be at the alternative site, in which case we might include all vaccinations. E.g.
+In these cases, I do nothing, acting as if it was all at one site for one parent.
 
-```{r}
-#| label: non-distinct-example-3
-raw_data |>
-  filter(child_id == "D9DA24DEB9D7AD483B3A8FED84945369BFCF2A95C36B075C5FD2584EC2E25CDC") |>
-  arrange(as.numeric(current_eligible_vaccination)) |>
-  print(width = Inf)
-```
+----
 
-In some cases there may actually be multiple record per site, e.g. the following cases where it appears a different parent took the same child to a different site.
+## More on vaccination timings
 
-```{r}
-#| label: non-distinct-example-4
-raw_data |>
-  filter(child_id == "706A3E71B0146B51F800C4A8A6D7FE79DE3436CD25A5156C63F981DDF9987FB1") |>
-  arrange(as.numeric(current_eligible_vaccination)) |>
-  print(width = Inf)
-```
-
-```{r}
-#| label: non-distinct-example-5
-raw_data |>
-  filter(child_id == "E763E694AF5D606EDBF93FAC5ED54CDFEDCF8C5C2BA2D675EB6A9AA87ABCD5D8") |>
-  arrange(as.numeric(current_eligible_vaccination)) |>
-  print(width = Inf)
-```
-
-### Same child different parent
-
-There are 27 cases, so can perhaps handle on a case by case basis
-
-```{r}
-raw_data |>
-  filter(row_number() == 1, .by = c(parent_id, child_id)) |>
-  dplyr::count(child_id) |>
-  filter(n > 1) |>
-  print(n = Inf)
-```
-
-## Transforming the data
-
-```{r}
-#| label: transformed-data
-dat <- raw_data |>
-  select(!ends_with(c("_clean", "_comment"))) |>
-  select(!child_date_of_birth) |>
-  mutate(current_eligible_vaccination = as.numeric(current_eligible_vaccination)) |>
-  arrange(parent_id, child_id, clinic_id, current_eligible_vaccination) |>
-  rename(rand = randomisation_outcome, age = current_eligible_vaccination) |>
-  # Need to realign SMS and vaccine receipt dates
-  mutate(
-    date_vax_due = date_vaccine_due,
-    date_vax_rec = case_when(
-      # If there's no change, it must be missing
-      date_of_vaccination_administration == lead(date_of_vaccination_administration) ~ NA_Date_,
-      # Otherwise should be in subsequent row
-      TRUE ~ lead(date_of_vaccination_administration),
-    ),
-    date_sms_due = expected_date_sms_sent,
-    date_sms_rec = case_when(
-      # Sometimes actual lines up with expected row
-      abs(expected_date_sms_sent - actual_date_sms_sent) <= 1 ~ actual_date_sms_sent,
-      # If there's no change, it must be missing
-      lead(actual_date_sms_sent) <= actual_date_sms_sent ~ NA_Date_,
-      # Per the intervention, 7-days is the maximum lag,
-      # just allow 14 in case anything unexpected going on
-      lead(actual_date_sms_sent) - expected_date_sms_sent > 14 ~ NA_Date_,
-      # Most often it's just in the subsequent row
-      TRUE ~ lead(actual_date_sms_sent)
-    ),
-    .by = c(parent_id, child_id, clinic_id)
-  ) |>
-  mutate(
-    tt_vax = interval(date_vax_due, date_vax_rec) %/% days(1),
-    tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1)
-  ) |>
-  mutate(
-    # Positive censoring, time-to-vax limited by the system
-    # THIS DOES NOT WORK!!! JUST USE SOMETHING LIKE + 61 and + 153 for all...
-    tt_cens = case_when(
-      age %in% c(2, 4) ~ pmax(28, interval(date_vax_due, date_vax_due + months(1) - days(1)) %/% days(1)),
-      age %in% c(6, 12) ~ interval(date_vax_due, date_vax_due + months(5) - days(1)) %/% days(1),
-      age == 18 ~ interval(date_vax_due, date_vax_due + months(29) - days(1)) %/% days(1),
-      age == 48 ~ interval(date_vax_due, date_vax_due + years(1) - days(1)) %/% days(1)
-    ),
-    # Negative censoring, unlikely to receive more than 1 month before it's due...
-    # Usually due to a previous vax, e.g. 48-month receipt date is actually for 18-month vaccine
-    tt_cens_neg = interval(date_vax_due, date_vax_due - months(1)) %/% days(1),
-    # Apply censoring to time-to-vax
-    tt_vax_cens = if_else(between(tt_vax, tt_cens_neg, tt_cens), tt_vax, NA_real_),
-    # Any vax received?
-    vax_rec = if_else(!is.na(tt_vax_cens), 1, 0),
-    # Vax received on time?
-    vax_rec_ot = case_when(
-      is.na(tt_vax_cens) ~ 0,
-      between(tt_vax_cens, -28, 28) ~ 1,
-      TRUE ~ 0
-    )
-  )
-```
-
-### Check system timings
-
-The children below were 1-day late for their vax, so in theory should have dropped out of the system. This seems to have been the case. So that timing makes sense as boundary point. If not vaccinated within that time-frame, then just set the time to vaccination to missing and count as not receiving that vaccine at that site.
+Sometimes, the time to vaccination can look a bit funny. This may be due to extra vaccines which were given unrelated to the schedule. For example, the following child looks like they had their 18-month vaccine 46 days early. But this might have been an unrelated vaccine. Again, may just have to apply a hard and fast rule of `date_vaccine_due - months(1)` as the cut-off for a received vaccine.
 
 ```{r}
 dat |>
-  select(child_id, age, starts_with(c("date", "tt"))) |>
-  filter(tt_vax == tt_cens + 1)
-dat |>
-  filter(child_id == "BD3826C2BC1B5F3715752C8FA1065397B549E7D8BCF6FFCEDBEA8F53241E9BDB")
-dat |>
-  filter(child_id == "62BFA93F1414F1DA032B0EF4C920B212D5811C02FF0AD6EF175E95514064CA58")
-```
-
-Versus the ones who just sneaked in.
-
-```{r}
-dat |>
-  select(child_id, age, starts_with(c("date", "tt"))) |>
-  filter(tt_vax == tt_cens)
-dat |>
-  filter(child_id == "3DE870408B5EEA9450EBE182C07C4538D4A2221212CCA7CD211D74229E0EE9F4")
-```
-
-The same thing can happen in the other direction. This may be due to extra vaccines which were given unrelated to the schedule. For example, the following child looks like they had their 18-month vaccine 54 days early. But this might have been an unrelated vaccine. Again, may just have to apply a hard and fast rule of `date_vaccine_due - months(1)` as the cut-off for a received vaccine.
-
-```{r}
-dat |>
-  filter(child_id == "495A258EEB179B4A50121FE7EDE41E742E181333D6BAB2BC5912773610097682") |>
-  select(age, date_vaccine_due, date_of_vaccination_administration, date_vax_due, date_vax_rec, tt_vax)
-dat |>
-  filter(any(tt_vax == tt_cens_neg), .by = child_id) |>
+  filter(child_id == "460014CEDA1DEE01F8E521E77767E5CA6C36EE280EB27305E3857E70171D0829") |>
   select(age, date_vaccine_due, date_of_vaccination_administration, date_vax_due, date_vax_rec, tt_vax)
 ```
 
-This timing issue can mess things up in the system somtimes. For example the child below had 4-month due on 2021-10-03 and 6-month due on 2021-12-03. They received a vaccination on 2021-11-05. Since this is past the cut-off date, it is counted as a very early 6-month vaccination. But it could have been a slightly late 4-month vaccination. We can't know from the information we have. So the rule previously outlined will just be applied and assumed as reasonable.
+This timing issue can mess things up in the system somtimes. For example the child below had 4-month due on 2021-10-03 and 6-month due on 2021-12-03. They received a vaccination on 2021-11-05. Since this is past the cut-off date, it is counted as a very early 6-month vaccination based on the default processing. But it might have more likely been a slightly late 4-month vaccination. We can't know from the information we have. So the rule previously outlined will just be applied and assumed as reasonable.
 
 ```{r}
 dat |>
   filter(child_id == "26F769B5B8CCE21F1DD5981FBDD0D998202B705700FD94E775F76304BBA5E0A2") |>
   select(age, date_vaccine_due, date_of_vaccination_administration, date_vax_due, date_vax_rec, tt_vax)
-dat |>
-  filter(child_id == "C32325D67F0453957A57252FDB704AD757C2BDFFF314F9859111211A71A42DC5") |>
-  select(age, date_vaccine_due, date_of_vaccination_administration, date_vax_due, date_vax_rec, tt_vax)
-dat |>
-  filter(!(clinic_id %in% c("PDS", "SHP")),
-    any(tt_vax == -28),
-    .by = child_id
-  ) |>
-  print(n = Inf, width = Inf)
-```
-
-
-
-### PDS and SHP
-
-Some custom methods will be required to handle PDS and SHP as there is alot of overlap between children at these two sites.
-
-Here, the 18-month vaccination was received at SHP, but the 48-month at PDS. Ideally we keep both of those records, the receipt from PDS and the receipt from SHP.
-
-```{r}
-dat |>
-  filter(child_id == "706A3E71B0146B51F800C4A8A6D7FE79DE3436CD25A5156C63F981DDF9987FB1") |>
-  select(parent_id, child_id, clinic_id, age, starts_with(c("date_", "tt_"))) |>
-  filter(!is.na(age)) |>
-  print(width = Inf)
-```
-
-I want to keep the record where vax was received.
-
-```{r}
-dat |>
-  filter(child_id == "706A3E71B0146B51F800C4A8A6D7FE79DE3436CD25A5156C63F981DDF9987FB1") |>
-  select(parent_id, child_id, clinic_id, age, starts_with(c("date_", "tt_"))) |>
-  filter(!is.na(age)) |>
-  filter(!is.na(tt_vax))
-```
-
-```{r}
-dat |>
-  filter(child_id == "E763E694AF5D606EDBF93FAC5ED54CDFEDCF8C5C2BA2D675EB6A9AA87ABCD5D8") |>
-  select(child_id, clinic_id, age, starts_with(c("date_", "tt_"))) |>
-  print(width = Inf)
-```
-
-```{r}
-dat |>
-  filter(child_id == "E763E694AF5D606EDBF93FAC5ED54CDFEDCF8C5C2BA2D675EB6A9AA87ABCD5D8") |>
-  select(child_id, clinic_id, age, starts_with(c("date_", "tt_"))) |>
-  filter(!is.na(age)) |>
-  filter(!is.na(tt_vax))
-```
-
-```{r}
-dat |>
-  filter(child_id == "BBD066316E0C126B31BDA4A0E8D6C6BF1B00032A430672F8AF68FF03CFF8FD36")
-```
-
-```{r}
-dat |>
-  filter(child_id == "81D0CBEF91ADD3CDDD46A6F749D0C6626ED33807ACC180D7BD694FF91CC3B558")
 ```
 
 ## Distribution of Timings
+
+For reference, here are the distribution of "time to vaccination" when only the "lead" logic is applied.
+
+```{r}
+dat |>
+  filter(date(date_vaccine_due) + 28 <= today()) |>
+  filter(!(clinic_id %in% c("PDS", "SHP"))) |>
+  ggplot(aes(x = tt_vax)) +
+  facet_wrap(~age) +
+  geom_histogram()
+```
+
+Note that there are some ridiculous values here due to missing vaccinations in the system.
+
+After attempting to correct for these, we have the following
 
 ```{r}
 dat |>
@@ -580,6 +506,10 @@ dat |>
   facet_wrap(~age) +
   geom_histogram()
 ```
+
+which generally looks somewhat reasonable.
+
+What about the proportion of vaccinations on time?
 
 ```{r}
 dat |>
@@ -593,3 +523,5 @@ dat |>
   ) |>
   arrange(age)
 ```
+
+These are all pretty low. Probably much lower than expected. But alot of this is due to children who just never attend a given site and are probably being vaccinated elsewhere.
