@@ -1,0 +1,89 @@
+# Purpose ----
+#
+# The purpose of this script is to take the transformed data from data-transform.R
+# and from this transformed data derive the data set(s) to be used in analyses.
+# In particular, this script aims to flag:
+#   - index vaccinations
+#   - vaccinations which were due prior to dropping of the control arm
+
+
+# Setup ----
+library(dplyr)
+library(lubridate)
+library(forcats)
+library(qs)
+
+readRenviron(".env")
+
+
+# Data ----
+dat_trans <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
+
+
+# Analysis dataset ---
+dat_analysis <- dat_trans |>
+  select(
+    parent_id, child_id, clinic_id, rand, ctrl,
+    age, date_vax_due, date_vax_rec, date_sms_due, date_sms_rec,
+    tt_vax, tt_vax_cens, tt_sms, vax_rec, vax_rec_ot, vax_rec_ot_alt
+  ) |>
+  filter(!is.na(age))
+
+
+# Contemperaneous to control ---
+# The control arm was dropped on 2021-12-17
+# Therefore, any new parent whose child's vaccination was due
+# more than 28 days beyond this date could not have been allocated
+# to the control arm. Note that those parents already allocated to
+# control arm continue to receive no SMS for subsequent vaccination occasions.
+dat_analysis <- dat_analysis |>
+  mutate(
+    cc_flag = if_else(date_vax_due <= as.Date("2021-12-17") + days(28), 1, 0)
+  )
+
+
+# First vaccinations ----
+# Just flag the first vaccination occasion post-randomisation
+# with no other requirements
+dat_analysis <- dat_analysis |>
+  mutate(vax_first_child = date_vax_due == min(date_vax_due), .by = c(child_id)) |>
+  mutate(vax_first_parent = date_vax_due == min(date_vax_due), .by = c(parent_id)) |>
+  mutate(vax_first = vax_first_parent & vax_first_child)
+
+
+# Index vaccinations ----
+# There are a few options here.
+# In the middleware, index vaccinations excluded 2-month
+# vaccinations which were given more than 14 days before
+# the due date, as these cases could not receive any of the messages.
+# This could have also been applied to all ages, but this event
+# was less common in older age groups and the scripts only processed
+# the index vaccination, not all occasions.
+# In hindsight, this introduces some selection issues, for example,
+# those who received a 2m vaccination are more likely to receive future vaccinations
+# so, by selecting an index vaccination based on receipt of on "early" 2m vaccination,
+# the probability of on time vaccination is increased.
+# The age distribution also changes over time, so probability of vaccination also changes over time.
+# The target allocations also change over time, so participants recruited later, may be
+# So, the "index" vaccination could be taken as
+#  - the first vaccination, with no conditions
+#     (the most neutral option, even though not everyone is then "eligible" for the intervention)
+#  - the first vaccination which did not occur more than 14 days before the due date
+#     (everyone now "eligible" for the intervention)
+#  - the first vaccination, unless it was 2m and administered more than 14 days before the due date,
+#    in which case the index is the 4m vaccination (middleware)
+dat_analysis <- left_join(
+  dat_analysis,
+  dat_analysis |>
+    filter(!((!is.na(tt_vax) & tt_vax_cens < -14))) |>
+    mutate(vax_index_child = date_vax_due == min(date_vax_due), .by = c(child_id)) |>
+    mutate(vax_index_parent = date_vax_due == min(date_vax_due), .by = c(parent_id)) |>
+    mutate(vax_index = vax_index_parent & vax_index_child) |>
+    select(parent_id, child_id, age, starts_with("vax_index")),
+  by = c("parent_id", "child_id", "age")
+) |>
+  mutate(vax_index = if_else(is.na(vax_index), FALSE, vax_index))
+
+
+# Save ----
+qsave(dat_analysis, file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
