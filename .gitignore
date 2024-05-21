@@ -10,4 +10,4 @@
 .env
 /.quarto/
 _output
-data
+/data
