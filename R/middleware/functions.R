@@ -210,7 +210,7 @@ get_ordered_dat <- function(dat) {
   # All other children will be excluded from the automated analyses
   dat_ordered <- dat %>%
     group_by(parent_id) %>%
-    mutate(any_optout = ifelse(any(opted_out == 1, na.rm = T), 1, 0)) %>%
+    mutate(any_optout = ifelse(any(opted_out == 1, na.rm = TRUE), 1, 0)) %>%
     group_by(parent_id, child_id) %>%
     mutate(n = max(row_number()), first_encounter = min(redcap_dattim)) %>%
     group_by(parent_id) %>%
@@ -347,7 +347,8 @@ filtered_missing_index_receipts <- function(indx_dat) {
 #' Primary analysis will be based on only index records for \code{parent_id}.
 #'
 #' @param dat The processed raw data; a \code{tibble}.
-#' @return A \code{tibble} subset of \code{dat} with one row per \code{parent_id} corresponding to their index vaccination.
+#' @return A \code{tibble} subset of \code{dat} with one
+#'  row per \code{parent_id} corresponding to their index vaccination.
 get_index_data <- function(dat) {
   # Restrict to index vaccinations and calculate epoch grouped into 4 week cohorts
   dat_index <- dat %>%
@@ -426,7 +427,7 @@ dedup_index_records <- function(indx_dat, dat) {
       any_change = any(!is.na(chg_adm)),
       select_flag = if_else(any_change, !is.na(chg_adm), row_number() == 1)
     ) %>%
-    filter(select_flag == T) %>%
+    filter(select_flag == TRUE) %>%
     ungroup()
 }
 
@@ -532,7 +533,7 @@ make_stan_data_timetoevent <- function(dat) {
   Xdestte <- design$Xdtte
   XdestteL <- design$XdtteL
   X <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    XdestteL[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = F]
+    XdestteL[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = FALSE]
   }))
 
   standat_dtte <- list(
@@ -556,9 +557,9 @@ make_stan_data_timetoevent <- function(dat) {
     Xdes = XdestteL,
     X = X,
     Wdes = Wdes,
-    W = Wdes[dat$age, , drop = F],
+    W = Wdes[dat$age, , drop = FALSE],
     Zdes = Zdes,
-    Z = Zdes[dat$time + 15, , drop = F],
+    Z = Zdes[dat$time + 15, , drop = FALSE],
     sd_trt = c(design$sd_trt, 2.5),
     sd_age = rep(design$sd_age, ncol(Wdes)),
     sd_clinic = design$sd_clinic,
@@ -573,14 +574,14 @@ make_stan_data_timetoevent_sens1 <- function(dat) {
   design <- get_design(14)
 
   Wdes <- design$W
-  W <- Wdes[dat$age, , drop = F]
+  W <- Wdes[dat$age, , drop = FALSE]
   Xdes <- design$XtvtrtfullL
   X <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Xdes[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = F]
+    Xdes[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = FALSE]
   }))
   Zdes <- design$ZdesfullL
   Z <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Zdes[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = F]
+    Zdes[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = FALSE]
   }))
 
   ZL <- extract_sparse_parts(Z)
@@ -636,14 +637,14 @@ make_stan_data_timetoevent_sens2 <- function(dat) {
 
   # Design Matrices - treatments
   Wdes <- design$W
-  W <- Wdes[tmp$age, , drop = F]
+  W <- Wdes[tmp$age, , drop = FALSE]
   Xdes <- design$XtimL
   X <- do.call(rbind, lapply(1:nrow(tmp), function(i) {
-    Xdes[[tmp$timing[i] + 1]][tmp$time[i] + 15, , drop = F]
+    Xdes[[tmp$timing[i] + 1]][tmp$time[i] + 15, , drop = FALSE]
   }))
   Zdes <- design$ZtimL
   Z <- do.call(rbind, lapply(1:nrow(tmp), function(i) {
-    Zdes[[tmp$timing[i] + 1]][tmp$time[i] + 15, , drop = F]
+    Zdes[[tmp$timing[i] + 1]][tmp$time[i] + 15, , drop = FALSE]
   }))
 
   ZL <- extract_sparse_parts(Z)
@@ -696,15 +697,15 @@ make_stan_data_timetoevent_sens3 <- function(dat) {
 
   Wdes <- design$WtvageL
   W <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Wdes[[dat$age[i]]][dat$time[i] + 15, , drop = F]
+    Wdes[[dat$age[i]]][dat$time[i] + 15, , drop = FALSE]
   }))
   Xdes <- design$XdtteL
   X <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Xdes[[dat$arm[i] + 1]][dat$time[i] + 15, -14, drop = F]
+    Xdes[[dat$arm[i] + 1]][dat$time[i] + 15, -14, drop = FALSE]
   }))
   Zdes <- design$ZtvagefullL
   Z <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Zdes[[dat$age[i]]][dat$time[i] + 15, , drop = F]
+    Zdes[[dat$age[i]]][dat$time[i] + 15, , drop = FALSE]
   }))
 
   standat_dtte <- list(
