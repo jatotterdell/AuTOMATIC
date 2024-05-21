@@ -64,10 +64,12 @@ dat_analysis <- dat_analysis |>
 # so, by selecting an index vaccination based on receipt of on "early" 2m vaccination,
 # the probability of on time vaccination is increased.
 # The age distribution also changes over time, so probability of vaccination also changes over time.
-# The target allocations also change over time, so participants recruited later, may be
+# The target allocations also change over time, so participants recruited later, 
+#   may be more/less likely to get vaccinated on time.
 # So, the "index" vaccination could be taken as
 #  - the first vaccination, with no conditions
-#     (the most neutral option, even though not everyone is then "eligible" for the intervention)
+#     (the most neutral option, even though not everyone is then "eligible"
+#      for the intervention as they get vaccinated before the SMS could possibly be sent.)
 #  - the first vaccination which did not occur more than 14 days before the due date
 #     (everyone now "eligible" for the intervention)
 #  - the first vaccination, unless it was 2m and administered more than 14 days before the due date,
