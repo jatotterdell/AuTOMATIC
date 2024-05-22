@@ -259,6 +259,38 @@ This looks like the vaccination which occurred on 2021-11-05 was probably a late
 
 So some of this is up to interpretation, and it seems difficult to specify general logic that handles every case correctly. But there are also too many children to run through all of them and handle each specific case uniquely. Therefore, generally, the `lead` logic will be assumed to apply, but obvious errors (e.g. vax which are > 365 days late or more than 28 days early etc) will be identified and dealt with as well as possible. Hopefully, any inconsistencies for vaccination dates just "come out in the wash" due to the randomisation.
 
+Fortunately, this does not appear to happen too often. For example
+
+```{r}
+dat |> 
+  filter(age == 4, between(tt_vax, -28, -15)) |>
+  select(child_id, date_vax_due, date_vax_rec, tt_vax)
+```
+
+```{r}
+dat |> 
+  filter(age == 6, between(tt_vax, -28, -15)) |>
+  select(child_id, date_vax_due, date_vax_rec, tt_vax)
+```
+
+I could look at all of these more closely, and try to make a better decision about whether these are "late 2/4 months" or "early 4/6 months", but perhaps not worth the effort given only about ~ 30 of them. Will be arbitrary anyway, as we rarely actually know, e.g. is the following early 6m or late 4m? There's no other 6-month vax record. It's probably a late 4m.
+
+```{r}
+dat |> 
+  filter(child_id == "26F769B5B8CCE21F1DD5981FBDD0D998202B705700FD94E775F76304BBA5E0A2") |>
+  select(child_id, age, date_vax_due, date_vax_rec, tt_vax)
+```
+
+What about this next one? Early 6m or late 4m?
+
+```{r}
+dat |> 
+  filter(child_id == "37DBFC86BBF93FB6755270AACEE92B71F68FE9E33E590CFF8F0F731F02D7624A") |>
+  select(child_id, age, date_vax_due, date_vax_rec, tt_vax)
+```
+
+I'm just going to leave them as is.
+
 ::: {.callout-note}
 
 As an aside, note that we do not expect absolute vaccination rates to be *high* in the data, because there are so many infants who never come into a clinic for their 2-month vaccine, or they do come in for their 2-month vaccine but go elsewhere for the remainder of their vaccines. It is not that children are not getting their vaccinations, it's just that they are not necessarily getting them at the sites which have them in their system. This means it is a bit challenging to interpret the effect of the intervention. It is really a question of whether it makes them more likely to get vaccinated on time at the specific site rather than vaccinated on time in general. So the event of interest might be thought of as: vaccinated on time at the specific site (1) versus (0) which comprises any of:
