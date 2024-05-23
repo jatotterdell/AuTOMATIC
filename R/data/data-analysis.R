@@ -15,6 +15,8 @@ library(qs)
 
 readRenviron(".env")
 
+drop_ctrl_date <- date("2021-12-17") + days(28)
+
 
 # Data ----
 dat_trans <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
@@ -27,19 +29,8 @@ dat_analysis <- dat_trans |>
     age, date_vax_due, date_vax_rec, date_sms_due, date_sms_rec,
     tt_vax, tt_vax_cens, tt_sms, vax_rec, vax_rec_ot, vax_rec_ot_alt
   ) |>
-  filter(!is.na(age))
-
-
-# Contemperaneous to control ---
-# The control arm was dropped on 2021-12-17
-# Therefore, any new parent whose child's vaccination was due
-# more than 28 days beyond this date could not have been allocated
-# to the control arm. Note that those parents already allocated to
-# control arm continue to receive no SMS for subsequent vaccination occasions.
-dat_analysis <- dat_analysis |>
-  mutate(
-    cc_flag = if_else(date_vax_due <= as.Date("2021-12-17") + days(28), 1, 0)
-  )
+  filter(!is.na(age)) |>
+  mutate(sms_eligible = is.na(tt_vax_cens) | tt_vax_cens >= -14)
 
 
 # First vaccinations ----
@@ -64,7 +55,7 @@ dat_analysis <- dat_analysis |>
 # so, by selecting an index vaccination based on receipt of on "early" 2m vaccination,
 # the probability of on time vaccination is increased.
 # The age distribution also changes over time, so probability of vaccination also changes over time.
-# The target allocations also change over time, so participants recruited later, 
+# The target allocations also change over time, so participants recruited later,
 #   may be more/less likely to get vaccinated on time.
 # So, the "index" vaccination could be taken as
 #  - the first vaccination, with no conditions
@@ -85,6 +76,25 @@ dat_analysis <- left_join(
   by = c("parent_id", "child_id", "age")
 ) |>
   mutate(vax_index = if_else(is.na(vax_index), FALSE, vax_index))
+
+
+# Contemperaneous to control ---
+# The control arm was dropped on 2021-12-17
+# Therefore, any new parent whose child's vaccination was due
+# more than 28 days beyond this date could not have been allocated
+# to the control arm. Note that those parents already allocated to
+# control arm continue to receive no SMS for subsequent vaccination occasions.
+# I want to identify all *parents* whose *index* vaccination (or alternatively *first* vaccination)
+# was contemperaneous to control availability
+dat_analysis <- dat_analysis |>
+  mutate(
+    cc_vax = if_else(date_vax_due <= drop_ctrl_date, 1, 0)
+  ) |>
+  mutate(
+    cc_parent_index = any(date_vax_due[vax_index] <= drop_ctrl_date),
+    cc_parent_first = any(date_vax_due[vax_first] <= drop_ctrl_date),
+    .by = parent_id
+  )
 
 
 # Save ----

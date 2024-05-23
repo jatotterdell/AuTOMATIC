@@ -138,10 +138,11 @@ dat <- raw_data |>
   ) |>
   mutate(
     # Positive censoring, if vax is too late, it could be for the subsequent vaccine, some conservative limits
+    # given system drop out occurs anywhere from 28 to 31 days before next vax is due
     tt_cens_pos = case_when(
-      age %in% c(2, 4) ~ 42,
-      age %in% c(6, 12) ~ 142,
-      age %in% c(18, 48) ~ 365,
+      age %in% c(2, 4) ~ 28,
+      age %in% c(6, 12) ~ 140,
+      age %in% c(18, 48) ~ 140,
     )
   ) |>
   mutate(

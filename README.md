@@ -20,7 +20,7 @@ The REDCap database was locked on 2024-05-11.
 
 A copy of the raw REDCAP data is stored on the RDS as `redcap-data.qs`. This is a copy of the REDCAP database extracted using the REDCAP API without any modifications. There is also a `redcap-data.csv` version. See [here](R/data/data-raw.R).
 
-This raw data will be transformed [(see here)](R/data/data-transform.R) to correct for record misalignemnt, other data issues, and necessary fields will be derived for use in summaries and modelling. 
+This raw data will be transformed [(see here)](R/data/data-transform.R) to correct for record misalignemnt, other data issues, and necessary fields will be derived for use in summaries and modelling.
 My suggestion is to step through this process to observe the changes which are being made. At times, there are manual fixes to records.
 
 The purpose of `R/data/data-middleware.R` is to run the data processing, as it was performed on the middleware, on the final raw data.
