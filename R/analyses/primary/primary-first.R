@@ -36,6 +36,7 @@ source(file.path("R", "middleware", "functions.R"))
 source(file.path("R", "middleware", "trial_params.R"))
 source(file.path("R", "analyses", "primary", "shared.R"))
 
+
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
 dat_all <- left_join(dat_all, get_intervention_map(), by = c("rand" = "randomisation_outcome"))
@@ -68,7 +69,7 @@ age_label <- dat |>
   distinct() |>
   arrange(age) |>
   rename(age_lab = age) |>
-  mutate(age_lab = paste0(age_lab, "m"))
+  mutate(age_lab = fct_inorder(paste0(age_lab, "m")))
 epoch_label <- dat |>
   select(epoch, date_vax_due) |>
   mutate(date_vaccine_due = as_date(date_vax_due)) |>
@@ -132,7 +133,6 @@ ggsave(
 )
 
 
-
 ## Vaccinations on-time ----
 dat |>
   filter(cc_vax == 1) |>
@@ -172,50 +172,57 @@ if (refit_model) {
 }
 drws <- as_draws_rvars(fit$draws())
 drws$eta <- standat_log$Xdes %**% drws$beta_trt
-drws$lor <- drws$eta[-1] - drws$eta[1]
+drws$lor <- drws$eta - drws$eta[1]
+drws$lor_age <- standat_log$Wdes %**% drws$beta_age
 drws$beta_trt_c <- get_design()$Q %**% drws$beta_trt
 drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
 drws_sub <- resample_draws(drws, ndraws = 500)
 
 
-as_tibble(drws["lor"]) |>
-  transmute(
-    OR = exp(lor),
-    mean = mean(OR),
-    median = median(OR),
-    lo = quantile(OR, probs = 0.025)[1, ],
-    hi = quantile(OR, probs = 0.975)[1, ],
-    pr = Pr(OR > 1)
-  )
-
-
 # Posterior ----
-as_tibble(drws[["lor"]], rownames = "Intervention") |>
-  mutate(
-    OR = exp(value),
-    Intervention = as.numeric(Intervention)
-  ) |>
-  left_join(arm_labels, by = c("Intervention" = "arm")) |>
-  ggplot(aes(xdist = OR, y = arm_fac)) +
-  facet_grid(tim_fac ~ ., space = "free", scales = "free_y") +
-  stat_slabinterval(aes(fill = frm_fac), .width = c(0.80, 0.95), alpha = 0.5) +
-  geom_vline(xintercept = 1, linetype = 2) +
-  scale_x_continuous("Posterior odds ratio", trans = "log10", breaks = c(0.66, 0.8, 1, 1.25, 1.5, 2)) +
-  scale_y_discrete("Intervention arm", limits = rev) +
-  scale_fill_paletteer_d("colorblindr::OkabeIto") +
-  labs(fill = "Framing") +
-  theme(strip.placement = "outside")
-
-
-as_tibble(drws$eta - drws$eta[3], rownames = "Intervention") |>
-  mutate(
-    Intervention = fct_inorder(Intervention)
-  ) |>
-  ggplot(aes(xdist = V1, y = Intervention)) +
-  stat_slabinterval() +
-  geom_vline(xintercept = 0, linetype = 2) +
+p_arm <- bind_cols(
+  arm_labels,
+  as_tibble(drws["lor"])
+) |>
+  ggplot(aes(xdist = exp(lor), y = frm_fac)) +
+  facet_grid(tim_fac ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95)) +
+  geom_vline(xintercept = 1) +
+  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
   scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2)) +
   theme(strip.placement = "outside")
+
+p_age <- bind_cols(
+  age_label,
+  as_tibble(drws["lor_age"])
+) |>
+  ggplot(aes(xdist = exp(lor_age), y = age_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95)) +
+  geom_vline(xintercept = 1) +
+  labs(x = "Age effect (odds ratio, log-scale)", y = "Age of scheduled vaccination (months)") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2))
+
+p_epoch <- bind_cols(
+  epoch_label,
+  as_tibble(drws["gamma_epoch"])
+) |>
+  ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95)) +
+  labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2))
+
+p_clinic <- bind_cols(
+  clinic_label,
+  as_tibble(drws["gamma_clinic"])
+) |>
+  ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95)) +
+  labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2))
 
 
 as_tibble(drws$beta_trt_c, rownames = "lab") |>
