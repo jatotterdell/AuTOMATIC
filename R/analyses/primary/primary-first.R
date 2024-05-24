@@ -16,7 +16,7 @@ refit_model <- FALSE
 out_figs <- file.path("out", "primary", "figures")
 out_tabs <- file.path("out", "primary", "tables")
 out_mods <- file.path("out", "primary", "models")
-mod_path <- file.path("stan", "automatic_lr_model.stan")
+mod_path <- file.path("stan", "middleware", "automatic_lr_model.stan")
 
 if (!dir.exists(out_figs)) dir.create(out_figs)
 if (!dir.exists(out_tabs)) dir.create(out_tabs)
@@ -27,7 +27,11 @@ theme_set(
     base_size = 9,
     base_family = "Libertinus Serif"
   ) +
-    theme(panel.grid.minor = element_blank())
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
 )
 
 
@@ -39,7 +43,16 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
-dat_all <- left_join(dat_all, get_intervention_map(), by = c("rand" = "randomisation_outcome"))
+
+arm_labels <- get_intervention_map() |>
+  mutate(
+    arm_fac = factor(arm),
+    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
+    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
+    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
+  )
+
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 dat <- dat_all |>
   filter(vax_first) |>
   # Some parents have duplicate "first" vaccines, presumably twins
@@ -77,14 +90,6 @@ epoch_label <- dat |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 
-arm_labels <- get_intervention_map() |>
-  mutate(
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
-  )
-
 
 # Descriptive ----
 
@@ -95,7 +100,7 @@ ggsave(
   p_enrol,
   device = cairo_pdf,
   dpi = 144,
-  height = 3,
+  height = 2,
   width = 6
 )
 
@@ -116,12 +121,12 @@ ggsave(
   p_enrol_clinic,
   device = cairo_pdf,
   dpi = 144,
-  height = 5,
+  height = 4,
   width = 6
 )
 
 
-## Allocations
+## Allocations ----
 p_allocations <- plot_allocations(dat)
 ggsave(
   file.path(out_figs, "allocations-first.pdf"),
@@ -133,25 +138,65 @@ ggsave(
 )
 
 
+## SMS messages ----
+p_sms_receipt <- plot_sms_receipts(dat)
+ggsave(
+  file.path(out_figs, "sms-receipts-first.pdf"),
+  p_sms_receipt,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
+
+
+## Vaccination timings ----
+p_vax_timing <- plot_vaccination_timing(dat, -28, 28)
+ggsave(
+  file.path(out_figs, "time-to-vax-first.pdf"),
+  p_vax_timing,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+
+p_vax_timing_cc <- plot_vaccination_timing(filter(dat, cc_vax == 1), -28, 28)
+ggsave(
+  file.path(out_figs, "time-to-vax-first-contemporaneous.pdf"),
+  p_vax_timing_cc,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+
+
 ## Vaccinations on-time ----
-dat |>
-  filter(cc_vax == 1) |>
-  summarise(n = n(), y = sum(vax_rec_ot), p = y / n, .by = c(age, timing)) |>
-  arrange(age, timing) |>
-  pivot_wider(names_from = age, values_from = c(n, y, p), names_vary = "slowest")
-dat |>
-  filter(cc_vax == 1) |>
-  summarise(n = n(), y = sum(vax_rec_ot), p = y / n, .by = c(age, ctrl)) |>
-  arrange(age, ctrl)
+p_vax_ontime <- plot_vaccination_on_time(dat)
+
+p_vax_trends_age <- plot_vaccination_ontime_age_trends(dat)
+ggsave(
+  file.path(out_figs, "vax-ontime-trends-age-first.pdf"),
+  p_vax_trends_age,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
+
+p_vax_trends_clinic <- plot_vaccination_ontime_clinic_trends(dat)
+ggsave(
+  file.path(out_figs, "vax-ontime-trends-clinic-first.pdf"),
+  p_vax_trends_clinic,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 5,
+  width = 6
+)
 
 tab_1 <- table_vaccination_on_time_1(dat)
 tab_1_cc <- table_vaccination_on_time_1(filter(dat, cc_vax == 1))
-
-## Vaccination timings ----
-p_vax_timing_cc <- plot_vaccination_timing(filter(dat, cc_vax == 1), -28, 28)
-p_vax_timing_cc_eligible <- plot_vaccination_timing(filter(dat, sms_eligible, cc_vax == 1), -28, 28)
-p_vax_timing <- plot_vaccination_timing(dat, -28, 28) +
-  coord_cartesian(xlim = c(-28, 28), ylim = c(0, 0.8), expand = FALSE)
 
 
 # Model ----
@@ -174,6 +219,7 @@ drws <- as_draws_rvars(fit$draws())
 drws$eta <- standat_log$Xdes %**% drws$beta_trt
 drws$lor <- drws$eta - drws$eta[1]
 drws$lor_age <- standat_log$Wdes %**% drws$beta_age
+drws$lor_age <- drws$lor_age - drws$lor_age[4]
 drws$beta_trt_c <- get_design()$Q %**% drws$beta_trt
 drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
 drws_sub <- resample_draws(drws, ndraws = 500)
@@ -186,20 +232,20 @@ p_arm <- bind_cols(
 ) |>
   ggplot(aes(xdist = exp(lor), y = frm_fac)) +
   facet_grid(tim_fac ~ ., scales = "free_y", space = "free_y", switch = "y") +
-  stat_pointinterval(.width = c(0.8, 0.95)) +
-  geom_vline(xintercept = 1) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
   labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
   scale_y_discrete(limits = rev) +
-  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2)) +
-  theme(strip.placement = "outside")
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 0.91, 1, 1.1, 1.25, 1.5, 2)) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
 p_age <- bind_cols(
   age_label,
   as_tibble(drws["lor_age"])
 ) |>
   ggplot(aes(xdist = exp(lor_age), y = age_lab)) +
-  stat_pointinterval(.width = c(0.8, 0.95)) +
-  geom_vline(xintercept = 1) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
   labs(x = "Age effect (odds ratio, log-scale)", y = "Age of scheduled vaccination (months)") +
   scale_y_discrete(limits = rev) +
   scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2))
@@ -209,20 +255,42 @@ p_epoch <- bind_cols(
   as_tibble(drws["gamma_epoch"])
 ) |>
   ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
-  stat_pointinterval(.width = c(0.8, 0.95)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
   labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
   scale_y_discrete(limits = rev) +
-  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2))
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2, 4))
 
 p_clinic <- bind_cols(
   clinic_label,
   as_tibble(drws["gamma_clinic"])
 ) |>
   ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
-  stat_pointinterval(.width = c(0.8, 0.95)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
   labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
   scale_y_discrete(limits = rev) +
-  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2))
+  scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
+
+p_or_1 <- p_arm | p_age
+p_or_2 <- p_epoch | p_clinic
+
+ggsave(
+  file.path(out_figs, "vax-ontime-odds-arm-age-first.pdf"),
+  p_or_1,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+ggsave(
+  file.path(out_figs, "vax-ontime-odds-epoch-clinic-first.pdf"),
+  p_or_2,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
 
 
 as_tibble(drws$beta_trt_c, rownames = "lab") |>

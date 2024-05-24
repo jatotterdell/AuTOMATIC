@@ -29,16 +29,16 @@ plot_enrolments_total <- function(dat) {
     # geom_col(aes(y = nscale)) +
     scale_x_date(
       "Date vaccination due",
-      breaks = "1 month",
+      breaks = "2 months",
       limits = as_date(c("2021-02-01", "2024-04-01")),
       expand = c(0, 0)
     ) +
-    scale_y_continuous("Monthly index vaccinations (bars)",
+    scale_y_continuous("Monthly index\nvaccinations(bars)",
       breaks = seq(0, 400, 100),
       labels = scales::comma,
       sec.axis = sec_axis(
         ~ max_n * . / max_n_month,
-        name = "Cumulative index vaccinations (line)",
+        name = "Cumulative index\nvaccinations(line)",
         breaks = seq(0, 10000, 2500)
       )
     ) +
@@ -79,15 +79,15 @@ plot_enrolments_by <- function(dat, grp, ...) {
     geom_step(aes(date_vax_due, cn / max_n * max_n_month)) +
     scale_x_date(
       "Date vaccination due",
-      breaks = "3 months",
+      breaks = "4 months",
       limits = as_date(c("2021-02-01", "2024-04-01")),
       expand = c(0, 0)
     ) +
-    scale_y_continuous("Monthly index vaccinations (bars)",
+    scale_y_continuous("Monthly index\nvaccinations (bars)",
       labels = scales::comma,
       sec.axis = sec_axis(
         ~ max_n * . / max_n_month,
-        name = "Cumulative index vaccinations (line)"
+        name = "Cumulative index\nvaccinations (line)"
       )
     ) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
@@ -114,6 +114,26 @@ plot_allocations <- function(dat) {
 }
 
 
+plot_sms_receipts <- function(dat) {
+  dat |>
+    summarise(
+      n = n(),
+      y = sum(!is.na(date_sms_rec)),
+      p = y / n,
+      .by = c(age, tim_fac)
+    ) |>
+    arrange(age) |>
+    mutate(age = fct_inorder(paste0(age, "m"))) |>
+    ggplot(aes(age, p)) +
+    facet_wrap(~tim_fac) +
+    geom_col() +
+    labs(
+      x = "Age of scheduled vaccination (months)",
+      y = "Proportion with SMS receipt date"
+    ) +
+    ylim(0, 1)
+}
+
 
 plot_vaccination_timing <- function(dat, tmin = -14, tmax = 28) {
   library(paletteer)
@@ -127,12 +147,123 @@ plot_vaccination_timing <- function(dat, tmin = -14, tmax = 28) {
     geom_vline(xintercept = c(-14, 0, 7), linetype = 2) +
     coord_cartesian(xlim = c(tmin, tmax), expand = FALSE) +
     scale_x_continuous(breaks = seq(tmin, tmax, by = 7)) +
+    scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
     labs(
-      y = "Cumulative proportion vaccinated",
+      y = "Cumulative proportion\nvaccinated",
       x = "Days to vaccination (from due date)",
       colour = "Timing"
     ) +
     scale_colour_manual(values = c("black", cols))
+}
+
+
+plot_vaccination_on_time <- function(dat) {
+  dat_ctr <- dat |>
+    summarise(
+      n = n(),
+      y = sum(vax_rec_ot),
+      p = y / n,
+      .by = c(age, ctrl)
+    ) |>
+    arrange(age, ctrl) |>
+    mutate(xmin = if_else(ctrl == 1, -0.5, 0.5), xmax = if_else(ctrl == 1, 0.5, 12.5))
+  dat_arm <- dat |>
+    summarise(
+      n = n(),
+      y = sum(vax_rec_ot),
+      p = y / n,
+      .by = c(age, arm)
+    )
+  ggplot(dat_arm, aes(arm, p)) +
+    facet_wrap(~age) +
+    geom_point() +
+    geom_segment(data = dat_ctr, aes(y = p, yend = p, x = xmin, xend = xmax)) +
+    ylim(0, 1)
+}
+
+
+plot_vaccination_ontime_age_trends <- function(dat) {
+  pdat <- dat |>
+    group_by(
+      agegrp = factor(age, labels = c("2m", "4m", "6m", "12m", "18m", "48m")),
+      mnth = floor_date(date_vax_due, "month")
+    ) |>
+    summarise(
+      n = n(),
+      y = sum(vax_rec_ot),
+      p = y / n()
+    ) |>
+    ungroup() |>
+    mutate(m = as.numeric(mnth) - max(as.numeric(mnth))) |>
+    nest(dat = c(mnth, m, n, y, p)) |>
+    mutate(
+      fit = map(dat, ~ mgcv::gam(cbind(y, n - y) ~ s(m, k = 10), data = ., family = binomial)),
+      ppred = map(fit, ~ predict(., type = "response"))
+    ) |>
+    unnest(c(dat, ppred)) |>
+    mutate(
+      ypred = 200 * ppred,
+      yobs = 200 * p,
+      .by = agegrp
+    )
+  ggplot(pdat, aes(mnth)) +
+    facet_wrap(~agegrp) +
+    geom_col(aes(y = n), fill = "grey80", colour = "grey80") +
+    geom_col(aes(y = y), fill = "grey20", colour = "grey20") +
+    geom_line(aes(y = ypred)) +
+    geom_point(aes(y = yobs), size = 1) +
+    scale_y_continuous(
+      "Number due and vaccinated on time (bars)",
+      limits = c(0, 200),
+      sec.axis = sec_axis(~ . / 200, name = "Proportion vaccinated on time (points and line)")
+    ) +
+    scale_x_date("Month vaccination due", breaks = "4 months") +
+    theme(
+      panel.grid.major.x = element_blank(),
+      axis.text.x = element_text(angle = 45, hjust = 1)
+    )
+}
+
+plot_vaccination_ontime_clinic_trends <- function(dat) {
+  pdat <- dat |>
+    group_by(
+      clinic_id,
+      mnth = floor_date(date_vax_due, "month")
+    ) |>
+    summarise(
+      n = n(),
+      y = sum(vax_rec_ot),
+      p = y / n()
+    ) |>
+    ungroup() |>
+    mutate(m = as.numeric(mnth) - max(as.numeric(mnth))) |>
+    nest(dat = c(mnth, m, n, y, p)) |>
+    mutate(
+      fit = map(dat, ~ mgcv::gam(cbind(y, n - y) ~ s(m, k = 5), data = ., family = binomial)),
+      ppred = map(fit, ~ predict(., type = "response"))
+    ) |>
+    unnest(c(dat, ppred)) |>
+    mutate(
+      ypred = 100 * ppred,
+      yobs = 100 * p,
+      .by = clinic_id
+    )
+  ggplot(pdat, aes(mnth)) +
+    facet_wrap(~clinic_id, ncol = 4) +
+    geom_col(aes(y = n), fill = "grey80", colour = "grey80") +
+    geom_col(aes(y = y), fill = "grey20", colour = "grey20") +
+    geom_line(aes(y = ypred)) +
+    geom_point(aes(y = yobs), size = 1) +
+    scale_y_continuous(
+      "Number due and vaccinated on time (bars)",
+      limits = c(0, 100),
+      sec.axis = sec_axis(~ . / 100, name = "Proportion vaccinated on time (points and line)")
+    ) +
+    scale_x_date("Month vaccination due", breaks = "4 months") +
+    theme(
+      panel.grid.major.x = element_blank(),
+      axis.text.x = element_text(angle = 45, hjust = 1)
+    )
 }
 
 
