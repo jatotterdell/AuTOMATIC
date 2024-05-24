@@ -46,6 +46,11 @@ dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
 
 arm_labels <- get_intervention_map() |>
   mutate(
+    sms_time = case_when(
+      timing == 1 ~ -14,
+      timing == 2 ~ 0,
+      timing == 3 ~ 7
+    ),
     arm_fac = factor(arm),
     sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
     tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
@@ -139,16 +144,25 @@ ggsave(
 
 
 ## SMS messages ----
-p_sms_receipt <- plot_sms_receipts(dat)
+p_sms_receipt <- plot_sms_receipts(dat |> filter(arm != 0))
 ggsave(
   file.path(out_figs, "sms-receipts-first.pdf"),
   p_sms_receipt,
   device = cairo_pdf,
   dpi = 144,
-  height = 3,
+  height = 2,
   width = 6
 )
 
+p_sms_receipt_type <- plot_sms_receipts_type(dat)
+ggsave(
+  file.path(out_figs, "sms-receipts-type-first.pdf"),
+  p_sms_receipt_type,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
 
 ## Vaccination timings ----
 p_vax_timing <- plot_vaccination_timing(dat, -28, 28)

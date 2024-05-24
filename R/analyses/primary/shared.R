@@ -135,6 +135,34 @@ plot_sms_receipts <- function(dat) {
 }
 
 
+plot_sms_receipts_type <- function(dat) {
+  dat |>
+    select(
+      age, arm, tim_fac, sms_time, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens
+    ) |>
+    filter(arm != 0) |>
+    mutate(
+      sms_result = case_when(
+        !is.na(date_sms_rec) ~ 1,
+        tt_vax_cens <= sms_time ~ 2,
+        TRUE ~ 3
+      ),
+      sms_result_fac = factor(
+        sms_result,
+        levels = c(3, 2, 1),
+        labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+      )
+    ) |>
+    count(age, tim_fac, sms_result_fac) |>
+    mutate(p = n / sum(n), .by = c(age, tim_fac)) |>
+    ggplot(aes(fct_inorder(paste0(age, "m")), p)) +
+    facet_wrap(~tim_fac) +
+    geom_col(aes(fill = sms_result_fac)) +
+    scale_fill_paletteer_d("nord::aurora") +
+    labs(x = "Age of scheduled vaccination (months)", y = "Cumulative proportion", fill = "SMS receipt")
+}
+
+
 plot_vaccination_timing <- function(dat, tmin = -14, tmax = 28) {
   library(paletteer)
   cols <- paletteer_d("nord::aurora", n = 3)
