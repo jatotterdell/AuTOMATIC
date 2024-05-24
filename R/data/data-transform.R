@@ -134,7 +134,8 @@ dat <- raw_data |>
   ) |>
   mutate(
     tt_vax = interval(date_vax_due, date_vax_rec) %/% days(1),
-    tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1)
+    tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1),
+    tt_sms_vax = interval(date_vax_due, date_sms_rec) %/% days(1)
   ) |>
   mutate(
     # Positive censoring, if vax is too late, it could be for the subsequent vaccine, some conservative limits
