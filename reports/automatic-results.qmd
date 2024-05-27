@@ -167,6 +167,16 @@ The cumulative proportion of children vaccinated by scheduled age of vaccination
 
 ![Cumulative proportion of children vaccinated by days from due date (-28 to 28 days), assigned SMS timing, and scheduled age of vaccination for first vaccination occasions which were contemporaneous with control.](../out/primary/figures/time-to-vax-first-contemporaneous){#fig-time-to-vax-first-contemporaneous}
 
+```{=latex}
+\input{../out/primary/tables/vax-ontime-timing-first.tex}
+```
+
+```{=latex}
+\input{../out/primary/tables/vax-ontime-timing-first-cc.tex}
+```
+
+\clearpage
+
 ### On-time vaccinations
 
 ![](../out/primary/figures/vax-ontime-trends-age-first){#fig-vax-ontime-trends-age-first}
@@ -179,9 +189,27 @@ The cumulative proportion of children vaccinated by scheduled age of vaccination
 
 This section reports on the primary analysis for on-time vaccinations using first vaccination as the index.
 
+```{=latex}
+\input{../out/primary/tables/posterior-odds-trt-first.tex}
+```
+
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-first){#fig-vax-ontime-odds-arm-age-first}
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first){#fig-vax-ontime-odds-epoch-clinic-first}
+
+\clearpage
+
+#### Contemporaneous with control
+
+This section reports on the primary analysis for on-time vaccinations using first vaccination as the index restricted to index vaccinations which occurred concurrently with control.
+
+```{=latex}
+\input{../out/primary/tables/posterior-odds-trt-first-cc.tex}
+```
+
+![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-first-cc){#fig-vax-ontime-odds-arm-age-first-cc}
+
+![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first-cc){#fig-vax-ontime-odds-epoch-clinic-first-cc}
 
 
 \clearpage
@@ -226,9 +254,21 @@ Most 2-month vaccinations were received before the due date, but subsequent vacc
 
 ![Cumulative proportion of children vaccinated by days from due date (-28 to 28 days), assigned SMS timing, and scheduled age of vaccination for index vaccination occasions which were contemporaneous with control.](../out/primary/figures/time-to-vax-index-contemporaneous){#fig-time-to-vax-index-contemporaneous}
 
+```{=latex}
+\input{../out/primary/tables/vax-ontime-timing-index.tex}
+```
+
+```{=latex}
+\input{../out/primary/tables/vax-ontime-timing-index-cc.tex}
+```
+
 ### Modelling on-time vaccination
 
 This section reports on the primary analysis for on-time vaccinations.
+
+```{=latex}
+\input{../out/primary/tables/posterior-odds-trt-index.tex}
+```
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-index){#fig-vax-ontime-odds-arm-age-index}
 
@@ -237,6 +277,10 @@ This section reports on the primary analysis for on-time vaccinations.
 \clearpage
 
 #### Contemporaneous with control
+
+```{=latex}
+\input{../out/primary/tables/posterior-odds-trt-index-cc.tex}
+```
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-index-cc){#fig-vax-ontime-odds-arm-age-index-cc}
 
