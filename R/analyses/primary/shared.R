@@ -349,7 +349,113 @@ table_vaccination_on_time_2 <- function(dat) {
 }
 
 
+table_by_age_arm_timing <- function(dat) {
+  tdat <- dat |>
+    arrange(age) |>
+    group_by(age = fct_inorder(paste0(age, " months")), Timing = tim_fac) |>
+    summarise(
+      "Assigned\n " = n(),
+      "Vaccinated on time" = sprintf("%i (%.2f)", sum(vax_rec_ot, na.rm = TRUE), mean(vax_rec_ot, na.rm = TRUE)),
+      "[-28, -14)" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[-14, 0)" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[0, 7)" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[7, 28]" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      .groups = "drop"
+    )
+  tdat |>
+    gt(groupname_col = "age", row_group_as_column = TRUE) |>
+    tab_spanner(label = "Vaccination timing (days)", columns = 5:8) |>
+    cols_align("right") |>
+    tab_options(table.font.size = "10px")
+}
+
+
+table_by_age_arm <- function(dat) {
+  tdat <- dat |>
+    filter(cc_vax == 1) |>
+    arrange(age) |>
+    group_by(age = fct_inorder(paste0(age, " months")), Arm = arm_fac) |>
+    summarise(
+      "Assigned\n " = n(),
+      "Vaccinated on time" = sprintf("%i (%.2f)", sum(vax_rec_ot, na.rm = TRUE), mean(vax_rec_ot, na.rm = TRUE)),
+      "[-28, -14)" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[-14, 0)" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[0, 7)" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[7, 28]" = sprintf(
+        "%i (%.2f)",
+        sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE),
+        mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      .groups = "drop"
+    )
+  tdat |>
+    gt(groupname_col = "age", row_group_as_column = TRUE) |>
+    tab_spanner(label = "Vaccination timing (days)", columns = 5:8) |>
+    cols_align("right") |>
+    tab_options(table.font.size = "11px")
+}
+
+
 # Models ----
+table_posterior_trt <- function(drws) {
+  tibble(arm = 0:12, posterior = exp(drop(drws[["lor"]]))) |>
+    right_join(arm_labels, by = "arm") |>
+    mutate(
+      Arm = arm,
+      mean = mean(posterior),
+      sd = sd(posterior),
+      median = median(posterior),
+      lo = quantile(posterior, probs = 0.025)[1, ],
+      hi = quantile(posterior, probs = 0.975)[1, ],
+      pr = Pr(posterior > 1),
+      pr_max = sapply(1:13, \(x) E(rfun(which.max)(posterior) == x))
+    ) |>
+    select(tim_fac, frm_fac, Arm, mean, sd, median, lo, hi, pr, pr_max) |>
+    gt(groupname_col = "tim_fac", rowname_col = "frm_fac") |>
+    fmt_number(c(mean, sd, median, lo, hi, pr, pr_max), decimals = 2) |>
+    cols_align("right") |>
+    cols_align("left", columns = 1:2) |>
+    tab_stub_indent(everything(), indent = 2) |>
+    cols_merge_uncert(mean, sd) |>
+    cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+    cols_label(
+      mean = "Mean ± Std.",
+      median = "Median (95% CrI)",
+      pr = "Pr(>1)",
+      pr_max = "Pr(max)"
+    ) |>
+    tab_options(table.font.size = "10px")
+}
+
+
 posterior_predict <- function(drws, ndrws = 500) {
   drws_sub <- resample_draws(drws, ndraws = ndrws)
   eta <- with(drws_sub, {

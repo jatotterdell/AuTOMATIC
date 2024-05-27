@@ -226,6 +226,28 @@ ggsave(
   width = 6
 )
 
+tab1 <- table_by_age_arm_timing(dat) |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-first})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab1, file = file.path(out_tabs, "vax-ontime-timing-index.tex"))
+
+tab1_cc <- table_by_age_arm_timing(dat |> filter(cc_vax == 1)) |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing, restricted to index vaccinations contemporaneous with control.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-first})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab1_cc, file = file.path(out_tabs, "vax-ontime-timing-index-cc.tex"))
+
 
 # Model ----
 if (refit_model) {
@@ -269,6 +291,18 @@ drws_sub <- resample_draws(drws, ndraws = 500)
 
 
 # Posterior ----
+tab_trt <- table_posterior_trt(drws) |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{Posterior summary of treatment odds ratio by SMS timing and framing.}\\)",
+    r"(\\label{tbl-posterior-odds-trt-index})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab_trt, file = file.path(out_tabs, "posterior-odds-trt-index.tex"))
+
+
 p_arm <- bind_cols(
   arm_labels,
   as_tibble(drws["lor"])
@@ -344,6 +378,18 @@ drws_cc$lor_age <- standat_log_cc$Wdes %**% drws_cc$beta_age
 drws_cc$lor_age <- drws_cc$lor_age - drws_cc$lor_age[4]
 drws_cc$beta_trt_c <- get_design()$Q %**% drws_cc$beta_trt
 drws_cc$beta_me <- get_design()$Xmain %**% drws_cc$beta_trt_c
+
+tab_trt <- table_posterior_trt(drws_cc) |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{Posterior summary of treatment odds ratio by SMS timing and framing.}\\)",
+    r"(\\label{tbl-posterior-odds-trt-index-cc})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab_trt, file = file.path(out_tabs, "posterior-odds-trt-index-cc.tex"))
+
 
 p_arm <- bind_cols(
   arm_labels,
