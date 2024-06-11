@@ -530,6 +530,7 @@ ppc_plot <- function(dat, var) {
     labs(x = "Proportion with on time vaccination")
 }
 
+
 yppc <- posterior_predict(drws_sub, standat_log)
 ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
   mutate(

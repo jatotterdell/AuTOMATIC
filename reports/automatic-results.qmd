@@ -80,7 +80,7 @@ dat_all |>
 
 Note that they were due for their 2 month vaccination on 2023-09-10. They received a vaccination on 2023-10-14. This was "late", therefore, this child was not in the system for their 4-month vaccination. However, because they did receive a vaccination at the site, they re-entered the system for their 6-month vaccination occassion. Due to this, at times there may be vaccination occasions for some children which are not included.
 
-A child may drop-out of the system for a longer time if they do not receive a vaccination at the site. For example, the following child missed their 2-month vaccination (due 2021-08-08), but they did eventually receive a vaccination at the site on 2022-06-08. They subsequently re-entered the system for their 18-month vaccination and received this on-time at the site. So this child has no recorded scheduled vaccinations for ages 4-month, 6-month, or 12-month.
+A child may drop-out of the system for a longer time if they do not receive a vaccination at the site. For example, the following child missed their 2-month vaccination (due 2021-08-08), but they did eventually receive a vaccination at the site on 2022-06-08. They subsequently re-entered the system for their 18-month vaccination and received this on time at the site. So this child has no recorded scheduled vaccinations for ages 4-month, 6-month, or 12-month.
 
 ```{r}
 dat_all |>
@@ -127,7 +127,41 @@ The control arm (no SMS) was dropped from the trial on 2021-12-17 following the 
 
 ## Statistical Analyses
 
-The primary outcome was on-time vaccination, defined as vaccination occuring within 28 days of the scheduled due date.
+The primary outcome was on time vaccination, defined as vaccination occuring within 28 days of the scheduled due date. A secondary outcome was time to vaccination.
+
+### Time to vaccination analyses
+
+The SAP specified that we would analyse time to vaccination from -14 days to 42 days. Due to limitations of the data, this specified timing results in overlap of the 2, 4, and 6 month scheduled vaccinations, for example, a vaccination receipt which occurs at day 39 after a 2-month due date could correspoind to day -20 for the 4-month. Our processing assumes that the vaccination which occurs with 28 days either side of the due date corresponds to the scheduled vaccination. Therefore, it was deemed more appropriate to instead consider time to vaccination from -28 days to 28 days for first vaccinations, and for -14 days to 28 days for index vaccinations with censoring after day 28 rather than after day 42.
+
+Time to vaccination was modelled assuming proportional continuation ratio models. Vaccination events may occur at days $d=-28,-27,\ldots,27,28$. with $y_{id} = 1$ denoting vaccination on day $d$ and $Y_{id}=0$ no vaccination up to day $d$. In other words, if $D_i$ is the day of vaccination for participant $i$, then $Y_{i,D_i} = 1$ and $Y_{i,d}=0$ for all $d<D_i$. If there is no vaccination record for participant $i$, then $Y_{i,d}=0$ for all $d=-28,-27,\ldots, 27,28$.
+
+Depending on assigned timing, SMS messages are scheduled to be sent on days $d\in\{-14,0,7\}$. We treat these as time-varying exposures such that all participants contribute to the baseline hazard (no SMS) until after the scheduled message date, at which point they contribute to the intervention effect. If $\tau_i$ denotes the SMS timing for participant $i$, then $u_{id} = \mathbf{1}_{[\tau_i,\infty)}(d)$ indicates whether the intervention is active at day $d$.
+
+We modelled the baseline hazard semi-parametrically using penalised low-rank thin-plate regression splines with penalty order 2 and dimension 10 as implemented in the R package `mgcv` (Wood 2003). Although the SAP specified the use of penalised O'Sullivan splines, this change should make a negligible difference to the results, but simplifies the implementation by avoiding the requirement of specifying knot locations.
+
+The SAP pre-specified primary model was to assume a single baseline hazard shared across all ages and interventions. Upon inspection of the data we noted that this assumption of shared baseline hazard is clearly violated, at least for the 2-month age group which has a very different pattern of vaccination timings compared to the other ages. For this reason, we instead elect to assume age-specific baseline hazards with constant proportional effects of intervention on all of these age-specific hazards.
+
+The primary model was then, for $\text{age} = 1,\ldots,6$, $=
+
+$$
+\begin{aligned}
+\ln\left[\frac{\Pr(D_i = d)}{\Pr(D_i > d)}\right] &= \ln\left[\frac{\Pr(Y_{id} = 1)}{\Pr(Y_{id}=0)}\right] \\ 
+&= \eta_{id} \\
+\eta_{id} &= s_{\text{age}_i}(d) + x_{\text{arm}_i}^\mathsf{T}\beta + \xi_{\text{epoch}_i} + \zeta_{\text{clinic}_i} \\
+s_\text{age}(d) &= \alpha_{\text{age},0} + \alpha_{\text{age},1}d + \textstyle\sum_{m=3}^M \alpha_{\text{age},m} Z_{md} \\
+\beta &\sim \text{Normal}(0, 1) \\
+\alpha_{\text{age},0} &\sim \text{Normal}(0, 2.5^2) \\
+\alpha_{\text{age},1} &\sim \text{Normal}(0, 2.5^2) \\
+\alpha_{\text{age},m} | \tau_{\text{day}, \text{age}} &\sim \text{Normal}(0, \tau^2_{\text{day}, \text{age}}) \\
+\xi | \tau_{\text{epoch}} &\sim \text{Normal}(0, \tau^2_{\text{epoch}}) \\
+\zeta | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
+\tau_{\text{day}, \text{age}} &\sim \text{Student-t}^+(3, 0, 10^2) \\
+\tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1) \\
+\end{aligned}
+$$
+
+where $Z$ denotes the penalised spline basis terms which is constant across all ages.
+
 
 # Results
 
@@ -177,7 +211,7 @@ The cumulative proportion of children vaccinated by scheduled age of vaccination
 
 \clearpage
 
-### On-time vaccinations
+### On time vaccinations
 
 ![](../out/primary/figures/vax-ontime-trends-age-first){#fig-vax-ontime-trends-age-first}
 
@@ -185,9 +219,9 @@ The cumulative proportion of children vaccinated by scheduled age of vaccination
 
 \clearpage
 
-### Modelling on-time vaccination
+### Model for on time vaccination
 
-This section reports on the primary analysis for on-time vaccinations using first vaccination as the index.
+This section reports on the primary analysis for on time vaccinations using first vaccination as the index.
 
 ```{=latex}
 \input{../out/primary/tables/posterior-odds-trt-first.tex}
@@ -197,11 +231,13 @@ This section reports on the primary analysis for on-time vaccinations using firs
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first){#fig-vax-ontime-odds-epoch-clinic-first}
 
+![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-first.pdf){#fig-vax-ontime-postpred-first}
+
 \clearpage
 
 #### Contemporaneous with control
 
-This section reports on the primary analysis for on-time vaccinations using first vaccination as the index restricted to index vaccinations which occurred concurrently with control.
+This section reports on the primary analysis for on time vaccinations using first vaccination as the index restricted to index vaccinations which occurred concurrently with control.
 
 ```{=latex}
 \input{../out/primary/tables/posterior-odds-trt-first-cc.tex}
@@ -211,10 +247,11 @@ This section reports on the primary analysis for on-time vaccinations using firs
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first-cc){#fig-vax-ontime-odds-epoch-clinic-first-cc}
 
+![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-first-cc.pdf){#fig-vax-ontime-postpred-first-cc}
 
 \clearpage
 
-### Modelling time to vaccination
+### Model for time to vaccination
 
 \clearpage
 
@@ -262,9 +299,9 @@ Most 2-month vaccinations were received before the due date, but subsequent vacc
 \input{../out/primary/tables/vax-ontime-timing-index-cc.tex}
 ```
 
-### Modelling on-time vaccination
+### Modelling on time vaccination
 
-This section reports on the primary analysis for on-time vaccinations.
+This section reports on the primary analysis for on time vaccinations.
 
 ```{=latex}
 \input{../out/primary/tables/posterior-odds-trt-index.tex}
@@ -273,6 +310,9 @@ This section reports on the primary analysis for on-time vaccinations.
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-index){#fig-vax-ontime-odds-arm-age-index}
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-index){#fig-vax-ontime-odds-epoch-clinic-index}
+
+![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-index.pdf){#fig-vax-ontime-postpred-index}
+
 
 \clearpage
 
@@ -285,3 +325,6 @@ This section reports on the primary analysis for on-time vaccinations.
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-index-cc){#fig-vax-ontime-odds-arm-age-index-cc}
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-index-cc){#fig-vax-ontime-odds-epoch-clinic-index-cc}
+
+![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-index-cc.pdf){#fig-vax-ontime-postpred-index-cc}
+

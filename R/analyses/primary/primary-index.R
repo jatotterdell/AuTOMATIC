@@ -8,6 +8,7 @@ library(posterior)
 library(paletteer)
 library(ggdist)
 library(gt)
+library(patchwork)
 
 options(mc.cores = 4)
 readRenviron(".env")
@@ -230,7 +231,7 @@ tab1 <- table_by_age_arm_timing(dat) |>
   as_latex() |>
   gsub(r"(\\toprule)", paste(
     r"(\\caption{On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.}\\)",
-    r"(\\label{tbl-vax-ontime-timing-first})",
+    r"(\\label{tbl-vax-ontime-timing-index})",
     r"(\\endfirsthead\\endhead)",
     r"(\\toprule)",
     sep = "\n"
@@ -241,7 +242,7 @@ tab1_cc <- table_by_age_arm_timing(dat |> filter(cc_vax == 1)) |>
   as_latex() |>
   gsub(r"(\\toprule)", paste(
     r"(\\caption{On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing, restricted to index vaccinations contemporaneous with control.}\\)",
-    r"(\\label{tbl-vax-ontime-timing-first})",
+    r"(\\label{tbl-vax-ontime-timing-index})",
     r"(\\endfirsthead\\endhead)",
     r"(\\toprule)",
     sep = "\n"
@@ -378,6 +379,8 @@ drws_cc$lor_age <- standat_log_cc$Wdes %**% drws_cc$beta_age
 drws_cc$lor_age <- drws_cc$lor_age - drws_cc$lor_age[4]
 drws_cc$beta_trt_c <- get_design()$Q %**% drws_cc$beta_trt
 drws_cc$beta_me <- get_design()$Xmain %**% drws_cc$beta_trt_c
+drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
+
 
 tab_trt <- table_posterior_trt(drws_cc) |>
   as_latex() |>
@@ -454,5 +457,113 @@ ggsave(
   device = cairo_pdf,
   dpi = 144,
   height = 4,
+  width = 6
+)
+
+
+
+# Posterior predictive ----
+posterior_predict <- function(drws, standat, ndrws = 500) {
+  drws_sub <- resample_draws(drws, ndraws = ndrws)
+  eta <- with(drws, {
+    drop(
+      standat$Xdes[standat$arm, ] %**% beta_trt +
+        standat$Wdes[standat$age, ] %**% beta_age +
+        gamma_clinic[standat$clinic] + gamma_epoch[standat$epoch]
+    )
+  })
+  p <- rfun(plogis)(eta)
+  yppc <- rfun(rbinom)(length(standat$n), standat$n, p)
+  return(yppc)
+}
+
+cf_prediction <- function(drws, arm, ndrws = 500) {
+  drws_sub <- resample_draws(drws, ndraws = ndrws)
+  eta <- with(drws_sub, {
+    drop(
+      standat_log$Xdes[rep(arm, standat_log$N), ] %**% beta_trt +
+        standat_log$Wdes[standat_log$age, ] %**% beta_age +
+        gamma_clinic[standat_log$clinic] + gamma_epoch[standat_log$epoch]
+    )
+  })
+  p <- rfun(plogis)(eta)
+  yppc <- rfun(rbinom)(nrow(dat_log), standat_log$n, p)
+  return(yppc)
+}
+
+ppc_summary <- function(dat, ...) {
+  grp <- quos(...)
+  ppc <- dat |>
+    group_by(!!!grp) |>
+    summarise(
+      n = sum(n),
+      y = sum(y),
+      p = y / n,
+      y_ppc = rvar_sum(yppc),
+      p_ppc = y_ppc / n
+    )
+  return(ppc)
+}
+
+ppc_plot <- function(dat, var) {
+  var <- enquo(var)
+  ppc <- ppc_summary(dat, !!var)
+  ppc |>
+    ggplot(aes(xdist = p_ppc, y = !!var)) +
+    stat_interval(size = 2) +
+    geom_point(aes(x = p), colour = "red", shape = 21, size = 2) +
+    labs(x = "Proportion with on time vaccination")
+}
+
+
+yppc <- posterior_predict(drws_sub, standat_log)
+ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
+  mutate(
+    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
+    age = factor(age, labels = age_label$age_lab),
+    clinic = fct_rev(factor(clinic, labels = clinic_label$clinic_lab)),
+    epoch = factor(epoch, label = epoch_label$epoch_lab)
+  )
+p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
+p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
+p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
+p4 <- ppc_plot(ppc_dat, clinic) + labs(y = "Clinic")
+g1 <- (p1 | p2) +
+  plot_layout(guides = "collect")
+g2 <- (p3 | p4) +
+  plot_layout(guides = "collect")
+g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
+ggsave(
+  file.path(out_figs, "vax-ontime-postpred-index.pdf"),
+  g,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 5,
+  width = 6
+)
+
+yppc_cc <- posterior_predict(drws_cc_sub, standat_log_cc)
+ppc_dat_cc <- bind_cols(dat_log_cc, tibble(yppc = yppc_cc)) |>
+  mutate(
+    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
+    age = factor(age, labels = age_label$age_lab),
+    clinic = fct_rev(factor(clinic, labels = clinic_label_cc$clinic_lab)),
+    epoch = factor(epoch, label = epoch_label_cc$epoch_lab)
+  )
+p1 <- ppc_plot(ppc_dat_cc, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
+p2 <- ppc_plot(ppc_dat_cc, age) + labs(y = "Age")
+p3 <- ppc_plot(ppc_dat_cc, epoch) + labs(y = "Epoch")
+p4 <- ppc_plot(ppc_dat_cc, clinic) + labs(y = "Clinic")
+g1 <- (p1 | p2) +
+  plot_layout(guides = "collect")
+g2 <- (p3 | p4) +
+  plot_layout(guides = "collect")
+g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
+ggsave(
+  file.path(out_figs, "vax-ontime-postpred-index-cc.pdf"),
+  g,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 5,
   width = 6
 )
