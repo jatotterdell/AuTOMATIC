@@ -192,7 +192,7 @@ get_design <- function(nknots = 2 * 14) {
   Wage <- rbind(0, diag(1, 5))
   WtvageL <- lapply(1:6, function(i) cbind(kronecker(rep(1, 57), Wage[i, , drop = F]), time, kronecker(time, Wage[i, , drop = F])))
   Wtvage <- do.call(rbind, WtvageL)
-  ZtvagefullL <- lapply(1:6, function(i) colwise_mult2(WtvageL[[i]][, 1:5], Zdes))
+  ZtvagefullL <- lapply(1:6, function(i) scale(colwise_mult2(WtvageL[[i]][, 1:5], Zdes), scale = FALSE))
   Ztvagefull <- do.call(rbind, ZtvagefullL)
 
   # Hyper-parameters

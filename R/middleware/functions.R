@@ -523,7 +523,7 @@ make_stan_data_logistic_sens3 <- function(dat) {
 #'
 #' @param dat Data from get_timetoevent_regression_data()
 #' @return A list for use in Stan data argument.
-make_stan_data_timetoevent <- function(dat) {
+make_stan_data_timetoevent <- function(dat, tt = 15) {
   # Design Matrices - treatments
   design <- get_design()
 
@@ -533,7 +533,7 @@ make_stan_data_timetoevent <- function(dat) {
   Xdestte <- design$Xdtte
   XdestteL <- design$XdtteL
   X <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    XdestteL[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = FALSE]
+    XdestteL[[dat$arm[i] + 1]][dat$time[i] + tt, , drop = FALSE]
   }))
 
   standat_dtte <- list(
@@ -549,7 +549,7 @@ make_stan_data_timetoevent <- function(dat) {
     M_epoch = max(dat$epoch),
     arm = dat$arm + 1,
     age = dat$age,
-    time = dat$time + 15,
+    time = dat$time + tt,
     clinic = dat$clinic,
     epoch = dat$epoch,
     y = dat$y,
@@ -559,7 +559,7 @@ make_stan_data_timetoevent <- function(dat) {
     Wdes = Wdes,
     W = Wdes[dat$age, , drop = FALSE],
     Zdes = Zdes,
-    Z = Zdes[dat$time + 15, , drop = FALSE],
+    Z = Zdes[dat$time + tt, , drop = FALSE],
     sd_trt = c(design$sd_trt, 2.5),
     sd_age = rep(design$sd_age, ncol(Wdes)),
     sd_clinic = design$sd_clinic,
@@ -569,7 +569,7 @@ make_stan_data_timetoevent <- function(dat) {
 }
 
 
-make_stan_data_timetoevent_sens1 <- function(dat) {
+make_stan_data_timetoevent_sens1 <- function(dat, tt = 15) {
   # Design Matrices - treatments
   design <- get_design(14)
 
@@ -577,20 +577,20 @@ make_stan_data_timetoevent_sens1 <- function(dat) {
   W <- Wdes[dat$age, , drop = FALSE]
   Xdes <- design$XtvtrtfullL
   X <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Xdes[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = FALSE]
+    Xdes[[dat$arm[i] + 1]][dat$time[i] + tt, , drop = FALSE]
   }))
   Zdes <- design$ZdesfullL
   Z <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Zdes[[dat$arm[i] + 1]][dat$time[i] + 15, , drop = FALSE]
+    Zdes[[dat$arm[i] + 1]][dat$time[i] + tt, , drop = FALSE]
   }))
 
-  ZL <- extract_sparse_parts(Z)
-  names(ZL) <- paste0("Z", names(ZL))
-  ZL <- c(ZL, list(
-    "nZu" = length(ZL$Zu),
-    "nZw" = length(ZL$Zw),
-    "nZv" = length(ZL$Zv)
-  ))
+  # ZL <- extract_sparse_parts(Z)
+  # names(ZL) <- paste0("Z", names(ZL))
+  # ZL <- c(ZL, list(
+  #   "nZu" = length(ZL$Zu),
+  #   "nZw" = length(ZL$Zw),
+  #   "nZv" = length(ZL$Zv)
+  # ))
 
   standat_dtte <- list(
     N = nrow(dat),
@@ -605,7 +605,7 @@ make_stan_data_timetoevent_sens1 <- function(dat) {
     M_clinic = max(dat$clinic),
     M_epoch = max(dat$epoch),
     age = dat$age,
-    time = dat$time + 15,
+    time = dat$time + tt,
     clinic = dat$clinic,
     epoch = dat$epoch,
     y = dat$y,
@@ -623,11 +623,11 @@ make_stan_data_timetoevent_sens1 <- function(dat) {
     sd_time = design$sd_time,
     use_sparse = 0
   )
-  return(c(standat_dtte, ZL))
+  return(c(standat_dtte))
 }
 
 
-make_stan_data_timetoevent_sens2 <- function(dat) {
+make_stan_data_timetoevent_sens2 <- function(dat, tt = 15) {
   design <- get_design(14)
 
   # Group by timing
@@ -640,20 +640,20 @@ make_stan_data_timetoevent_sens2 <- function(dat) {
   W <- Wdes[tmp$age, , drop = FALSE]
   Xdes <- design$XtimL
   X <- do.call(rbind, lapply(1:nrow(tmp), function(i) {
-    Xdes[[tmp$timing[i] + 1]][tmp$time[i] + 15, , drop = FALSE]
+    Xdes[[tmp$timing[i] + 1]][tmp$time[i] + tt, , drop = FALSE]
   }))
   Zdes <- design$ZtimL
   Z <- do.call(rbind, lapply(1:nrow(tmp), function(i) {
-    Zdes[[tmp$timing[i] + 1]][tmp$time[i] + 15, , drop = FALSE]
+    Zdes[[tmp$timing[i] + 1]][tmp$time[i] + tt, , drop = FALSE]
   }))
 
-  ZL <- extract_sparse_parts(Z)
-  names(ZL) <- paste0("Z", names(ZL))
-  ZL <- c(ZL, list(
-    "nZu" = length(ZL$Zu),
-    "nZw" = length(ZL$Zw),
-    "nZv" = length(ZL$Zv)
-  ))
+  # ZL <- extract_sparse_parts(Z)
+  # names(ZL) <- paste0("Z", names(ZL))
+  # ZL <- c(ZL, list(
+  #   "nZu" = length(ZL$Zu),
+  #   "nZw" = length(ZL$Zw),
+  #   "nZv" = length(ZL$Zv)
+  # ))
 
   standat_dtte <- list(
     N = nrow(tmp),
@@ -668,7 +668,7 @@ make_stan_data_timetoevent_sens2 <- function(dat) {
     M_clinic = max(tmp$clinic),
     M_epoch = max(tmp$epoch),
     age = tmp$age,
-    time = tmp$time + 15,
+    time = tmp$time + tt,
     clinic = tmp$clinic,
     epoch = tmp$epoch,
     y = tmp$y,
@@ -686,26 +686,26 @@ make_stan_data_timetoevent_sens2 <- function(dat) {
     sd_time = design$sd_time,
     use_sparse = 0
   )
-  return(c(standat_dtte, ZL))
+  return(c(standat_dtte))
 }
 
 
 
-make_stan_data_timetoevent_sens3 <- function(dat) {
+make_stan_data_timetoevent_sens3 <- function(dat, tt = 15) {
   # Design Matrices - treatments
   design <- get_design(14)
 
   Wdes <- design$WtvageL
   W <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Wdes[[dat$age[i]]][dat$time[i] + 15, , drop = FALSE]
+    Wdes[[dat$age[i]]][dat$time[i] + tt, , drop = FALSE]
   }))
   Xdes <- design$XdtteL
   X <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Xdes[[dat$arm[i] + 1]][dat$time[i] + 15, -14, drop = FALSE]
+    Xdes[[dat$arm[i] + 1]][dat$time[i] + tt, -14, drop = FALSE]
   }))
   Zdes <- design$ZtvagefullL
   Z <- do.call(rbind, lapply(1:nrow(dat), function(i) {
-    Zdes[[dat$age[i]]][dat$time[i] + 15, , drop = FALSE]
+    Zdes[[dat$age[i]]][dat$time[i] + tt, , drop = FALSE]
   }))
 
   standat_dtte <- list(
@@ -721,7 +721,7 @@ make_stan_data_timetoevent_sens3 <- function(dat) {
     M_clinic = max(dat$clinic),
     M_epoch = max(dat$epoch),
     age = dat$age,
-    time = dat$time + 15,
+    time = dat$time + tt,
     clinic = dat$clinic,
     epoch = dat$epoch,
     y = dat$y,
