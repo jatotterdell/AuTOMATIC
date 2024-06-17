@@ -57,7 +57,7 @@ A vaccination was due on 2023-08-06 and one was received on 2023-07-18. Therefor
 One might think that the above is more likely to be a late 4-month than an early 6-month, but that is not necessarily the case. For example, consider the following child
 
 ```{r}
-dat_all |> 
+dat_all |>
   filter(child_id == "473E3A9713A3CB539E5C63554778239A5B829478A84687ACD4BB932D3D8B3082") |>
   select(age, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens, vax_rec_ot)
 ```
@@ -97,7 +97,7 @@ The assigned message timings are -14 days, 0 days, and 7 days. However, the Smar
 Due to system outages, some participants may not receive a scheduled SMS message. Additionally, given that children may drop out of the system if they do not receive their 2 month vaccination (see above) at times there was no opportunity for the SMS receipt record to filter through to the middleware which only occurs once they become due for their next scheduled vaccination. For example, the following child has no SMS receipt record, but this is likely due to them having no further scheduled vaccinations at the site. The result being that the records SMS receipt date never had an opportunity to be updated in the middleware.
 
 ```{r}
-dat_all |> 
+dat_all |>
   filter(child_id == "2F164E4C049621DD246B920F5FE7F304D28146EF3AB6B85B967AA1E188D9A19B") |>
   select(age, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens, vax_rec_ot)
 ```
@@ -245,13 +245,34 @@ This section reports on the primary analysis for on time vaccinations using firs
 
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-first-cc){#fig-vax-ontime-odds-arm-age-first-cc}
 
-![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first-cc){#fig-vax-ontime-odds-epoch-clinic-first-cc}
+![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first-cc){#fig-vax-ontime-odds-epoch-clinic-first-cc}
 
 ![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-first-cc.pdf){#fig-vax-ontime-postpred-first-cc}
 
 \clearpage
 
 ### Model for time to vaccination
+
+![Posterior baseline log-hazard, hazard, survival (unvaccinated), and CDF (vaccinated), by vaccination age.](../out/time-to-event/figures/vax-tte-odds-age-first.pdf){#fig-vax-tte-odds-age-first}
+
+![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-first){#fig-vax-tte-odds-arm-first}
+
+![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-first){#fig-vax-tte-odds-epoch-clinic-first}
+
+\clearpage
+
+#### Contemporaneous with control
+
+![Posterior baseline log-hazard, hazard, survival (unvaccinated), and CDF (vaccinated), by vaccination age.](../out/time-to-event/figures/vax-tte-odds-age-first-cc.pdf)
+
+![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-first-cc){#fig-vax-tte-odds-arm-first-cc}
+
+![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-first-cc){#fig-vax-tte-odds-epoch-clinic-first-cc}
+
+![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-first-cc.pdf)
+
+![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-first-cc.pdf)
+
 
 \clearpage
 
@@ -299,7 +320,7 @@ Most 2-month vaccinations were received before the due date, but subsequent vacc
 \input{../out/primary/tables/vax-ontime-timing-index-cc.tex}
 ```
 
-### Modelling on time vaccination
+### Model for on time vaccination
 
 This section reports on the primary analysis for on time vaccinations.
 
@@ -328,3 +349,30 @@ This section reports on the primary analysis for on time vaccinations.
 
 ![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-index-cc.pdf){#fig-vax-ontime-postpred-index-cc}
 
+\clearpage
+
+### Model for time to vaccination
+
+![Posterior baseline log-hazard, hazard, survival (unvaccinated), and CDF (vaccinated), by vaccination age.](../out/time-to-event/figures/vax-tte-odds-age-index){#fig-vax-tte-odds-age-index}
+
+![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-index){#fig-vax-tte-odds-arm-index}
+
+![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-index){#fig-vax-tte-odds-epoch-clinic-index}
+
+![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-index){#fig-vax-tte-postpred-age-index}
+
+![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-index){#fig-vax-tte-postpred-age-timing-index}
+
+\clearpage
+
+#### Contemporaneous with control
+
+![Posterior baseline log-hazard, hazard, survival (unvaccinated), and CDF (vaccinated), by vaccination age.](../out/time-to-event/figures/vax-tte-odds-age-index-cc){#fig-vax-tte-odds-age-index-cc}
+
+![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-index-cc){#fig-vax-tte-odds-arm-index-cc}
+
+![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-index-cc){#fig-vax-tte-odds-epoch-clinic-index-cc}
+
+![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-index-cc){#fig-vax-tte-postpred-age-index-cc}
+
+![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-index-cc){#fig-vax-tte-postpred-age-timing-index-cc}
