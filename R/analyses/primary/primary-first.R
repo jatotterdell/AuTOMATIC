@@ -259,7 +259,7 @@ tab1_cc <- table_by_age_arm_timing(dat |> filter(cc_vax == 1)) |>
   as_latex() |>
   gsub(r"(\\toprule)", paste(
     r"(\\caption{On-time first vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing, restricted to first vaccinations contemporaneous with control.}\\)",
-    r"(\\label{tbl-vax-ontime-timing-first})",
+    r"(\\label{tbl-vax-ontime-timing-first-cc})",
     r"(\\endfirsthead\\endhead)",
     r"(\\toprule)",
     sep = "\n"
@@ -474,6 +474,35 @@ ggsave(
   height = 4,
   width = 6
 )
+
+p_comp <- as_tibble(drop(drws$beta_me), rownames = "comp") |>
+  mutate(
+    comp = factor(
+      comp,
+      levels = c(
+        "b_trt", "t1", "t2", "t3", "f1", "f2", "f3", "f4",
+        "t1_v_ctr", "t2_v_ctr", "t3_v_ctr", "f1_v_ctr", "f2_v_ctr", "f3_v_ctr", "f4_v_ctr"
+      ),
+      labels = c(
+        "Average SMS effect",
+        rep(c("-14 days", "0 days", "7 days", "Positive", "Negative", "Neutral", "Social norms"), times = 2)
+      )
+    ),
+    group = fct_inorder(factor(c(
+      "Overall",
+      rep("Timing main effect", 3),
+      rep("Framing main effect", 4),
+      rep("Relative to control", 7)
+    )))
+  ) |>
+  ggplot(aes(xdist = exp(value), y = comp)) +
+  facet_grid(group ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2)) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
 
 

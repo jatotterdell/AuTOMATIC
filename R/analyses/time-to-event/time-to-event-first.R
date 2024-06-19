@@ -301,7 +301,7 @@ make_model_3_data <- function(dat, tt_seq, k) {
     1:13,
     function(i) {
       cbind(
-        kronecker(tt_seq >= tte_int[timings[i]], get_design()$X[i, -1, drop = F])
+        kronecker(tt_seq >= tte_int[timings[i]], get_design()$X[i, -1, drop = FALSE])
       )
     }
   )
@@ -390,7 +390,7 @@ make_model_3_data2 <- function(dat, tt_seq, k) {
     1:13,
     function(i) {
       cbind(
-        kronecker(tt_seq >= tte_int[timings[i]], get_design()$X[i, -1, drop = F])
+        kronecker(tt_seq >= tte_int[timings[i]], get_design()$X[i, -1, drop = FALSE])
       )
     }
   )
@@ -488,11 +488,43 @@ drws_cc$eta <- drop(get_design()$X[, -1] %**% drws_cc$beta_trt)
 sub_drws_cc <- resample_draws(drws_cc, ndraws = 100)
 
 
-plot_age_hazard <- function(drws, dd) {
+get_age_hazard_data <- function(drws, dd, arm = 1) {
   drws_surv <- lapply(1:6, function(i) {
     tibble(
       time = tte_seq,
-      `log-hazard` = drop(dd$Wdes[[i]] %**% drws$beta_age + dd$Zdes[[i]] %**% drws$beta_time),
+      `log-hazard` = drop(
+        dd$Xdes[[arm]] %**% drws$beta_trt +
+          dd$Wdes[[i]] %**% drws$beta_age +
+          dd$Zdes[[i]] %**% drws$beta_time
+      ),
+      Hazard = rfun(plogis)(`log-hazard`),
+      Unvaccinated = rfun(cumprod)(1 - Hazard),
+      Vaccinated = 1 - Unvaccinated
+    )
+  }) |>
+    bind_rows(.id = "age")
+  drws_surv <- drws_surv |>
+    pivot_longer(`log-hazard`:Vaccinated, names_to = "measure", values_to = "posterior") |>
+    mutate(
+      measure = fct_inorder(measure),
+      mean = mean(posterior),
+      median = median(posterior),
+      lo = quantile(posterior, probs = 0.025)[1, ],
+      hi = quantile(posterior, probs = 0.975)[1, ]
+    )
+  return(drws_surv)
+}
+
+
+plot_age_hazard <- function(drws, dd, arm = 1) {
+  drws_surv <- lapply(1:6, function(i) {
+    tibble(
+      time = tte_seq,
+      `log-hazard` = drop(
+        dd$Xdes[[arm]] %**% drws$beta_trt +
+          dd$Wdes[[i]] %**% drws$beta_age +
+          dd$Zdes[[i]] %**% drws$beta_time
+      ),
       Hazard = rfun(plogis)(`log-hazard`),
       Unvaccinated = rfun(cumprod)(1 - Hazard),
       Vaccinated = 1 - Unvaccinated
@@ -544,6 +576,7 @@ plot_arm_odds <- function(drws) {
     theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
   return(p_arm)
 }
+
 
 plot_epoch_clinic_odds <- function(drws, epoch_labels, clinic_labels) {
   p_epoch <- bind_cols(
@@ -629,6 +662,27 @@ ggsave(
   height = 4,
   width = 6
 )
+
+
+d1 <- get_age_hazard_data(drws, dd, arm = 1)
+d2 <- get_age_hazard_data(drws, dd, arm = 9)
+d3 <- get_age_hazard_data(drws, dd, arm = 12)
+
+tmp <- d1 |>
+  mutate(arm = 1) |>
+  bind_rows(
+    d2 |>
+      mutate(arm = 9)
+  ) |>
+  bind_rows(
+    d3 |>
+      mutate(arm = 12)
+  )
+
+p <- ggplot(tmp, aes(time, median, colour = factor(arm), fill = factor(arm), group = arm)) +
+  ggh4x::facet_grid2(measure ~ age, scales = "free_y") +
+  geom_line() +
+  geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.25, colour = NA)
 
 
 # Posterior predictive checks ----
