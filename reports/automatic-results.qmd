@@ -244,7 +244,7 @@ The values are not directly comparable due to changes in the allocation ratios o
 
 This section reports on the primary analysis for on time vaccinations using first vaccination as the index. Posterior summaries for the conditional treatment effects are reported in `\autoref{tbl-posterior-odds-trt-first}`{=latex} and @fig-vax-ontime-odds-arm-age-first. Posterior summaries for the epoch and clinic effects are shown in @fig-vax-ontime-odds-epoch-clinic-first. Marginal posterior predictive summaries are shown in @fig-vax-ontime-postpred-first for each model covariate.
 
-The highest posterior median effects were of -14 days timing with negative framing and 0 days timing with social norm framing, however, all SMS message options were similar in the magnitude of their effect on the log-odds of on-time vaccination.
+The highest posterior median effects were of -14 days timing with negative framing and 0 days timing with social norm framing, however, all SMS message options were similar in the magnitude of their effect on the log-odds of on-time vaccination. On average, any SMS message resulted in increased odds of on-time vaccination (@fig-vax-ontime-logodds-additive-interaction-first).
 
 
 ```{=latex}
@@ -256,6 +256,8 @@ The highest posterior median effects were of -14 days timing with negative frami
 ![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first){#fig-vax-ontime-odds-epoch-clinic-first}
 
 ![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-first.pdf){#fig-vax-ontime-postpred-first}
+
+![](../out/primary/figures/vax-ontime-logodds-additive-interaction-first){#fig-vax-ontime-logodds-additive-interaction-first}
 
 \clearpage
 
@@ -278,6 +280,8 @@ This indicates why the control arm was dropped from the trial, as two SMS messag
 \clearpage
 
 ### Model for time to vaccination
+
+This section reports on the secondary analysis of time-to-vaccination using the first vaccination occasion.
 
 ![Posterior baseline log-hazard, hazard, survival (unvaccinated), and CDF (vaccinated), by vaccination age.](../out/time-to-event/figures/vax-tte-odds-age-first.pdf){#fig-vax-tte-odds-age-first}
 

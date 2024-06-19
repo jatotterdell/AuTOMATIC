@@ -366,6 +366,29 @@ p_clinic <- bind_cols(
   scale_y_discrete(limits = rev) +
   scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
 
+p_params <- as_tibble(drws$beta_trt_c, rownames = "term") |>
+  mutate(
+    term = fct_inorder(term),
+    int = fct_inorder(c(
+      "No SMS",
+      "Average SMS",
+      levels(arm_labels$tim_fac)[-1],
+      levels(arm_labels$frm_fac)[-1],
+      paste(arm_labels$tim_fac, arm_labels$frm_fac, sep = ", ")[-1]
+    )),
+    group = fct_inorder(c(rep("", 2), rep("Timing", 3), rep("Framing", 4), rep("Interaction", 12)))
+  ) |>
+  filter(term != "ctr") |>
+  ggplot(aes(xdist = V1, y = int)) +
+  facet_grid(group ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  stat_pointinterval() +
+  geom_vline(xintercept = 0, linetype = 3) +
+  scale_y_discrete("Additive intervention effects and interactions", limits = rev) +
+  scale_x_continuous(breaks = seq(-0.2, 0.5, by = 0.1)) +
+  labs(x = "Median (95% CrI), conditional effect on log-odds") +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+
+
 p_or_1 <- p_arm | p_age
 p_or_2 <- p_epoch | p_clinic
 
@@ -385,7 +408,14 @@ ggsave(
   height = 4,
   width = 6
 )
-
+ggsave(
+  file.path(out_figs, "vax-ontime-logodds-additive-interaction-first.pdf"),
+  p_params,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
 
 # Contemporaneous with controls posterior ----
 drws_cc <- as_draws_rvars(fit_cc$draws())
