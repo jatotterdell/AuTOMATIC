@@ -267,6 +267,43 @@ tab1_cc <- table_by_age_arm_timing(dat |> filter(cc_vax == 1)) |>
 cat(tab1_cc, file = file.path(out_tabs, "vax-ontime-timing-first-cc.tex"))
 
 
+## Control allocations by clinic
+dd1 <- dat |>
+  summarise(
+    m = mean(vax_rec_ot),
+    n = n(),
+    n_ctr = sum(arm == 0),
+    .by = clinic_id
+  ) |>
+  arrange(m) |>
+  mutate(clinic_id = fct_inorder(clinic_id))
+p_clinic_ontime <- dd1 |>
+  ggplot(aes(clinic_id, m)) +
+  geom_col(aes(y = n / 1500), alpha = 0.5, fill = "grey50") +
+  geom_col(aes(y = n_ctr / 1500), fill = "black", alpha = 0.5) +
+  geom_point() +
+  scale_y_continuous(
+    "Proportion vaccinated on-time",
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    sec.axis = sec_axis(
+      ~ . * 1500,
+      name = "Number of due vaccinations",
+      breaks = seq(0, 1500, by = 150)
+    )
+  ) +
+  labs(x = "Clinic")
+
+ggsave(
+  file.path(out_figs, "vax-ontime-clinic-first.pdf"),
+  p_clinic_ontime,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2.5,
+  width = 6
+)
+
+
 # Model ----
 if (refit_model) {
   stanmod <- cmdstan_model(mod_path)
@@ -551,9 +588,8 @@ posterior_predict <- function(drws, standat, ndrws = 500) {
   return(yppc)
 }
 
-cf_prediction <- function(drws, arm, ndrws = 500) {
-  drws_sub <- resample_draws(drws, ndraws = ndrws)
-  eta <- with(drws_sub, {
+cf_prediction <- function(drws, arm) {
+  eta <- with(drws, {
     drop(
       standat_log$Xdes[rep(arm, standat_log$N), ] %**% beta_trt +
         standat_log$Wdes[standat_log$age, ] %**% beta_age +
@@ -562,7 +598,7 @@ cf_prediction <- function(drws, arm, ndrws = 500) {
   })
   p <- rfun(plogis)(eta)
   yppc <- rfun(rbinom)(nrow(dat_log), standat_log$n, p)
-  return(yppc)
+  return(p)
 }
 
 ppc_summary <- function(dat, ...) {
@@ -644,73 +680,57 @@ ggsave(
 
 # WIP ----
 
-as_tibble(drws$beta_trt_c, rownames = "lab") |>
-  filter(lab != "ctr") |>
-  mutate(
-    lab = fct_inorder(lab),
-    group = factor(
-      c(
-        rep("Overall", 1),
-        rep("Timing", 3),
-        rep("Framing", 4),
-        rep("Combination", 12)
-      ),
-      levels = c("Overall", "Timing", "Framing", "Combination")
-    )
-  ) |>
-  ggplot(aes(xdist = V1, y = lab)) +
-  facet_grid(group ~ ., scales = "free_y", switch = "both", space = "free_y") +
-  stat_pointinterval() +
-  geom_vline(xintercept = 0, linetype = 2) +
-  scale_y_discrete(limits = rev) +
-  theme(strip.placement = "outside")
-
-as_tibble(drws$beta_me, rownames = "lab") |>
-  filter(lab != "ctr") |>
-  mutate(
-    lab = fct_inorder(c(
-      "Avg. intervention",
-      paste("Timing", 1:3),
-      paste("Framing", 1:4),
-      paste("Timing", 1:3),
-      paste("Framing", 1:4)
-    )),
-    group = factor(
-      c(
-        rep("Relative to control", 1),
-        rep("Main effect", 7),
-        rep("Relative to control", 7)
-      )
-    )
-  ) |>
-  ggplot(aes(xdist = V1, y = lab)) +
-  facet_grid(group ~ ., scales = "free_y", switch = "both", space = "free_y") +
-  stat_pointinterval() +
-  geom_vline(xintercept = 0, linetype = 2) +
-  scale_y_discrete(limits = rev) +
-  theme(strip.placement = "outside")
 
 
 # Counterfactual ----
 
-y1 <- cf_prediction(drws_sub, 1)
-y2 <- cf_prediction(drws_sub, 2)
-y3 <- cf_prediction(drws_sub, 3)
-y4 <- cf_prediction(drws_sub, 4)
+res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
+names(res) <- paste0("arm_", arm_labels$arm)
+res <- as_tibble(res)
+dat_log_cf <- bind_cols(dat_log, res)
 
-dat_log |>
-  mutate(
-    y_cf_1 = y1,
-    y_cf_2 = y2,
-    y_cf_3 = y3,
-    y_cf_4 = y4,
-  ) |>
-  summarise(
-    n = sum(n),
-    across(starts_with("y_cf"), ~ rvar_sum(.x) / n),
-    .by = age
-  ) |>
-  arrange(age)
+dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(dif = cf - cf[1]) |>
+  mutate(arm = factor(as.numeric(arm))) |>
+  ggplot(aes(y = arm, xdist = dif)) +
+  stat_halfeye()
+
+d_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  left_join(age_label, by = c("age" = "agegrp"))
+p_cf <- d_cf |>
+  ggplot(aes(xdist = cf, y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval(point_size = 1.5) +
+  labs(
+    x = "Standardised (to sample) proportion vaccinated on-time",
+    y = "SMS message timing/framing"
+  ) +
+  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-age-first.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+
+
+dat_log_cf |>
+  summarise(across(starts_with("arm_"), rvar_mean), .by = arm) |>
+  pivot_longer(starts_with("arm_"), names_to = "grp", values_to = "cf", names_prefix = "arm_") |>
+  mutate(grp = as.numeric(grp)) |>
+  ggplot(aes(xdist = cf, y = arm)) +
+  facet_wrap(~grp) +
+  stat_pointinterval()
 
 
 # Posterior predictive ----

@@ -204,6 +204,8 @@ Due to response adaptive randomisation, the target allocations to the available 
 
 ![Number of due vaccinations assigned to each arm of the trial.](../out/primary/figures/allocations-first){#fig-allocations-first}
 
+\clearpage
+
 ### Receipt of SMS messages
 
 The proportion of first vaccinations where a SMS receipt date was recorded are shown in @fig-sms-receipts-first. SMS receipts are not expected to be at 100% due to early vaccinations and system outages. Due to early vaccinations, only around half or fewer 2 month vaccination occasions received an SMS. As to be expected, the proportion of occasions assigned to the 7 days after due date timing that received in SMS is substantially lower than the other timings. No participants in the control group had a record of having received an SMS message.
@@ -214,13 +216,15 @@ Most of the vaccinations with no SMS record were due to vaccination occuring bef
 
 ![Proportion of scheduled vaccinations which where the SMS was: received, not received due to vaccination before the SMS due date, not received for unknown reason.](../out/primary/figures/sms-receipts-type-first){#fig-sms-receipts-type-first}
 
+\clearpage
+
 ### Timing of vaccinations
 
 The cumulative proportion of children vaccinated by scheduled age of vaccination for all first vaccinations are shown in @fig-time-to-vax-first. The equivalent for first vaccinations which were contemporaneous with control are shown in @fig-time-to-vax-first-contemporaneous. These are reported stratified by SMS timing but aggregated across all SMS framings. Most 2-month vaccinations were received before the due date, but vaccinations at other ages most often occurred on or after the due date.
 
-The proportion of vaccination which were on time, and the proportion which occurred in specific intervals are reported in `\autoref{tbl-vax-ontime-timing-first}`{=latex} for all vaccinations and in `\autoref{tbl-vax-ontime-timing-first-cc}`{=latex} for vaccination occasions which were concurrent with availability of the control arm.
+The proportion of vaccination which were on time, and the proportion which occurred in specific intervals are reported in `\autoref{tbl-vax-ontime-timing-first}`{=latex} by assigned SMS timing for all vaccinations and in `\autoref{tbl-vax-ontime-timing-first-cc}`{=latex} for vaccination occasions which were concurrent with availability of the control arm.
 
-The values are not directly comparable due to changes in the allocation ratios over time, changes in available clinics over time, and the presence of trends in the proportion of on-time vaccinations (@fig-vax-ontime-odds-arm-age-first).
+The values for specific timings are not directly comparable with the control group due to changes in the allocation ratios over time, changes in available clinics over time, and the presence of trends in the proportion of on-time vaccinations (@fig-vax-ontime-odds-arm-age-first). In particular, on-time vaccinations varied substantially by clinic. The control arm was dropped before some clinics were added to the study, and some of these added clinics had low on-time vaccination rates (@fig-vax-ontime-clinic-first).
 
 ![Cumulative proportion of children vaccinated by days from due date (-28 to 28 days), assigned SMS timing, and scheduled age of vaccination for all first vaccination occasions.](../out/primary/figures/time-to-vax-first){#fig-time-to-vax-first}
 
@@ -238,6 +242,8 @@ The values are not directly comparable due to changes in the allocation ratios o
 
 ![Proportion of due vaccinations which were on-time by month of the due date and clinic.](../out/primary/figures/vax-ontime-trends-clinic-first){#fig-vax-ontime-trends-clinic-first}
 
+![Proportion of due vaccinations which were on-time by clinic (points), and the number of due vaccinations at each clinic (bars). The shaded regions show the number of due vaccinations which were assigned to the no SMS control arm. Very few participants at the clinics with lowest rate of on-time vaccination were assigned to control.](../out/primary/figures/vax-ontime-clinic-first){#fig-vax-ontime-clinic-first}
+
 \clearpage
 
 ### Model for on time vaccination
@@ -246,6 +252,7 @@ This section reports on the primary analysis for on time vaccinations using firs
 
 The highest posterior median effects were of -14 days timing with negative framing and 0 days timing with social norm framing, however, all SMS message options were similar in the magnitude of their effect on the log-odds of on-time vaccination. On average, any SMS message resulted in increased odds of on-time vaccination (@fig-vax-ontime-logodds-additive-interaction-first).
 
+The sample-standardised proportion of on-time vaccinations under each intervention, stratified by age, are shown in 
 
 ```{=latex}
 \input{../out/primary/tables/posterior-odds-trt-first.tex}
@@ -257,7 +264,9 @@ The highest posterior median effects were of -14 days timing with negative frami
 
 ![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-first.pdf){#fig-vax-ontime-postpred-first}
 
-![](../out/primary/figures/vax-ontime-logodds-additive-interaction-first){#fig-vax-ontime-logodds-additive-interaction-first}
+![Posterior log-odds summaries of sum-to-zero constrained additive effects of SMS messages.](../out/primary/figures/vax-ontime-logodds-additive-interaction-first){#fig-vax-ontime-logodds-additive-interaction-first}
+
+![Sample standardised proportion of on-time vaccinations by SMS message and age of scheduled vaccination.](/out/primary/figures/vax-ontime-cf-age-first){#fig-vax-ontime-cf-age-first}
 
 \clearpage
 
