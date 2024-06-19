@@ -388,7 +388,6 @@ table_by_age_arm_timing <- function(dat) {
 
 table_by_age_arm <- function(dat) {
   tdat <- dat |>
-    filter(cc_vax == 1) |>
     arrange(age) |>
     group_by(age = fct_inorder(paste0(age, " months")), Arm = arm_fac) |>
     summarise(
