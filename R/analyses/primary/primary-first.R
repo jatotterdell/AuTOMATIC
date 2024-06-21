@@ -574,57 +574,6 @@ p_comp <- as_tibble(drop(drws$beta_me), rownames = "comp") |>
 
 
 # Posterior predictive ----
-posterior_predict <- function(drws, standat, ndrws = 500) {
-  drws_sub <- resample_draws(drws, ndraws = ndrws)
-  eta <- with(drws, {
-    drop(
-      standat$Xdes[standat$arm, ] %**% beta_trt +
-        standat$Wdes[standat$age, ] %**% beta_age +
-        gamma_clinic[standat$clinic] + gamma_epoch[standat$epoch]
-    )
-  })
-  p <- rfun(plogis)(eta)
-  yppc <- rfun(rbinom)(length(standat$n), standat$n, p)
-  return(yppc)
-}
-
-cf_prediction <- function(drws, arm) {
-  eta <- with(drws, {
-    drop(
-      standat_log$Xdes[rep(arm, standat_log$N), ] %**% beta_trt +
-        standat_log$Wdes[standat_log$age, ] %**% beta_age +
-        gamma_clinic[standat_log$clinic] + gamma_epoch[standat_log$epoch]
-    )
-  })
-  p <- rfun(plogis)(eta)
-  yppc <- rfun(rbinom)(nrow(dat_log), standat_log$n, p)
-  return(p)
-}
-
-ppc_summary <- function(dat, ...) {
-  grp <- quos(...)
-  ppc <- dat |>
-    group_by(!!!grp) |>
-    summarise(
-      n = sum(n),
-      y = sum(y),
-      p = y / n,
-      y_ppc = rvar_sum(yppc),
-      p_ppc = y_ppc / n
-    )
-  return(ppc)
-}
-
-ppc_plot <- function(dat, var) {
-  var <- enquo(var)
-  ppc <- ppc_summary(dat, !!var)
-  ppc |>
-    ggplot(aes(xdist = p_ppc, y = !!var)) +
-    stat_interval(size = 2) +
-    geom_point(aes(x = p), colour = "red", shape = 21, size = 2) +
-    labs(x = "Proportion with on time vaccination")
-}
-
 
 yppc <- posterior_predict(drws_sub, standat_log)
 ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
@@ -652,6 +601,15 @@ ggsave(
   width = 6
 )
 
+ppc <- ppc_summary(ppc_dat, age, arm)
+ppc |>
+  ggplot(aes(xdist = p_ppc, y = arm)) +
+  facet_wrap(~age) +
+  stat_interval() +
+  geom_point(aes(x = p), colour = "red", shape = 21, size = 3) +
+  scale_y_continuous("Arm", breaks = 0:12)
+
+
 yppc_cc <- posterior_predict(drws_cc_sub, standat_log_cc)
 ppc_dat_cc <- bind_cols(dat_log_cc, tibble(yppc = yppc_cc)) |>
   mutate(
@@ -678,9 +636,6 @@ ggsave(
   width = 6
 )
 
-# WIP ----
-
-
 
 # Counterfactual ----
 
@@ -688,14 +643,6 @@ res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
 names(res) <- paste0("arm_", arm_labels$arm)
 res <- as_tibble(res)
 dat_log_cf <- bind_cols(dat_log, res)
-
-dat_log_cf |>
-  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
-  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
-  mutate(dif = cf - cf[1]) |>
-  mutate(arm = factor(as.numeric(arm))) |>
-  ggplot(aes(y = arm, xdist = dif)) +
-  stat_halfeye()
 
 d_cf <- dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
@@ -723,6 +670,30 @@ ggsave(
   width = 6
 )
 
+p_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(dif = cf - cf[1]) |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  ggplot(aes(y = frm_fac, xdist = dif)) +
+  ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval() +
+  labs(
+    x = "Difference in standardised proportion\nof on-time vaccination",
+    y = "SMS message timing/framing"
+  ) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-difference-first.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 3
+)
+
 
 dat_log_cf |>
   summarise(across(starts_with("arm_"), rvar_mean), .by = arm) |>
@@ -731,34 +702,3 @@ dat_log_cf |>
   ggplot(aes(xdist = cf, y = arm)) +
   facet_wrap(~grp) +
   stat_pointinterval()
-
-
-# Posterior predictive ----
-yppc <- posterior_predict(drws, ndrws = 500)
-ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
-  mutate(
-    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
-    age = factor(age, labels = age_label$age_lab),
-    clinic = factor(clinic, labels = clinic_label$clinic_lab),
-    epoch = factor(epoch, label = epoch_label$epoch_lab)
-  )
-ppc_plot(ppc_dat, arm)
-ppc_plot(ppc_dat, timing)
-ppc_plot(ppc_dat, framing)
-ppc_plot(ppc_dat, age)
-ppc_plot(ppc_dat, epoch)
-ppc_plot(ppc_dat, clinic)
-
-ppc <- ppc_summary(ppc_dat, age, epoch)
-ppc |>
-  ggplot(aes(xdist = p_ppc, y = epoch)) +
-  facet_wrap(~age) +
-  stat_interval() +
-  geom_point(aes(x = p), colour = "red", shape = 21, size = 3)
-
-ppc <- ppc_summary(ppc_dat, timing, epoch)
-ppc |>
-  ggplot(aes(xdist = p_ppc, y = epoch)) +
-  facet_wrap(~timing) +
-  stat_interval() +
-  geom_point(aes(x = p), colour = "red", shape = 21, size = 3)
