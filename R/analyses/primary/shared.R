@@ -455,22 +455,22 @@ table_posterior_trt <- function(drws) {
 }
 
 
-posterior_predict <- function(drws, ndrws = 500) {
-  drws_sub <- resample_draws(drws, ndraws = ndrws)
-  eta <- with(drws_sub, {
+posterior_predict <- function(drws, standat) {
+  eta <- with(drws, {
     drop(
-      standat_log$Xdes[standat_log$arm, ] %**% beta_trt +
-        standat_log$Wdes[standat_log$age, ] %**% beta_age +
-        gamma_clinic[standat_log$clinic] + gamma_epoch[standat_log$epoch]
+      standat$Xdes[standat$arm, ] %**% beta_trt +
+        standat$Wdes[standat$age, ] %**% beta_age +
+        gamma_clinic[standat$clinic] + gamma_epoch[standat$epoch]
     )
   })
   p <- rfun(plogis)(eta)
-  yppc <- rfun(rbinom)(nrow(dat_log), standat_log$n, p)
+  yppc <- rfun(rbinom)(length(standat$n), standat$n, p)
   return(yppc)
 }
 
-cf_prediction <- function(drw, arm) {
-  eta <- with(drw, {
+
+cf_prediction <- function(drws, arm) {
+  eta <- with(drws, {
     drop(
       standat_log$Xdes[rep(arm, standat_log$N), ] %**% beta_trt +
         standat_log$Wdes[standat_log$age, ] %**% beta_age +
@@ -479,8 +479,9 @@ cf_prediction <- function(drw, arm) {
   })
   p <- rfun(plogis)(eta)
   yppc <- rfun(rbinom)(nrow(dat_log), standat_log$n, p)
-  return(yppc)
+  return(p)
 }
+
 
 ppc_summary <- function(dat, ...) {
   grp <- quos(...)
@@ -496,11 +497,13 @@ ppc_summary <- function(dat, ...) {
   return(ppc)
 }
 
+
 ppc_plot <- function(dat, var) {
   var <- enquo(var)
   ppc <- ppc_summary(dat, !!var)
   ppc |>
     ggplot(aes(xdist = p_ppc, y = !!var)) +
-    stat_interval() +
-    geom_point(aes(x = p), colour = "red", shape = 21, size = 3)
+    stat_interval(size = 2) +
+    geom_point(aes(x = p), colour = "red", shape = 21, size = 2) +
+    labs(x = "Proportion with on time vaccination")
 }

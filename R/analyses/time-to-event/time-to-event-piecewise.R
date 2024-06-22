@@ -130,8 +130,9 @@ sfit <- smod$sample(
   iter_warmup = 250,
   iter_sampling = 500,
   refresh = 10,
-  adapt_delta = 0.95
+  adapt_delta = 0.98
 )
+sfit$save_object(file.path(out_mods, "pwe-model-first.rds"))
 sdrw <- as_draws_rvars(sfit$draws())
 sdrw$eta <- drop(get_design()$X[, -1] %**% sdrw$b)
 sdrw_sub <- resample_draws(sdrw, ndraws = 500)

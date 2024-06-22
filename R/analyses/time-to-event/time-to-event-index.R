@@ -256,8 +256,8 @@ make_model_3_data <- function(dat, tt_seq, k) {
   ))
 }
 
-dd <- make_model_3_data(dat_tte, tte_seq, 5)
-dd_cc <- make_model_3_data(dat_tte_cc, tte_seq, 5)
+dd <- make_model_3_data(dat_tte, tte_seq, 10)
+dd_cc <- make_model_3_data(dat_tte_cc, tte_seq, 10)
 
 if (refit_model) {
   stanmod <- cmdstan_model(file.path("stan", "secondary-tte-model-age.stan"))
@@ -281,7 +281,7 @@ if (refit_model) {
     parallel_chains = 8,
     iter_warmup = 250,
     iter_sampling = 250,
-    adapt_delta = 0.98,
+    adapt_delta = 0.99,
     refresh = 10
   )
   fit_cc$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-cc.rds"))

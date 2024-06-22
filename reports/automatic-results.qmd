@@ -152,15 +152,17 @@ To summarise the effect of treatment we report on the change in conditional log-
 
 ### Time to vaccination analyses
 
+#### Primary
+
 The SAP specified that we would analyse time to vaccination from -14 days to 42 days. Due to limitations of the data, this specified timing results in overlap of the 2, 4, and 6 month scheduled vaccinations, for example, a vaccination receipt which occurs at day 39 after a 2-month due date could correspoind to day -20 for the 4-month. Our processing assumes that the vaccination which occurs with 28 days either side of the due date corresponds to the scheduled vaccination. Therefore, it was deemed more appropriate to instead consider time to vaccination from -28 days to 28 days for first vaccinations, and for -14 days to 28 days for index vaccinations with censoring after day 28 rather than after day 42.
 
 Time to vaccination was modelled assuming proportional continuation ratio models. Vaccination events may occur at days $d=-28,-27,\ldots,27,28$. with $y_{id} = 1$ denoting vaccination on day $d$ and $Y_{id}=0$ no vaccination up to day $d$. In other words, if $D_i$ is the day of vaccination for participant $i$, then $Y_{i,D_i} = 1$ and $Y_{i,d}=0$ for all $d<D_i$. If there is no vaccination record for participant $i$, then $Y_{i,d}=0$ for all $d=-28,-27,\ldots, 27,28$.
 
 Depending on assigned timing, SMS messages are scheduled to be sent on days $d\in\{-14,0,7\}$. We treat these as time-varying exposures such that all participants contribute to the baseline hazard (no SMS) until after the scheduled message date, at which point they contribute to the intervention effect. If $\tau_i$ denotes the SMS timing for participant $i$, then $u_{id} = \mathbf{1}_{[\tau_i,\infty)}(d)$ indicates whether the intervention is active at day $d$.
 
-We modelled the baseline hazard semi-parametrically using penalised low-rank thin-plate regression splines with penalty order 2 and dimension 10 as implemented in the R package `mgcv` (Wood 2003). Although the SAP specified the use of penalised O'Sullivan splines, this change should make a negligible difference to the results, but simplifies the implementation by avoiding the requirement of specifying knot locations.
+We modelled the baseline hazard semi-parametrically using penalised low-rank thin-plate regression splines with penalty order 2 and dimension 10 as implemented in the R package `mgcv` (Wood 2003).
 
-The SAP pre-specified primary model was to assume a single baseline hazard shared across all ages and interventions. Upon inspection of the data we noted that this assumption of shared baseline hazard is clearly violated, at least for the 2-month age group which has a very different pattern of vaccination timings compared to the other ages. For this reason, we instead elect to assume age-specific baseline hazards with constant proportional effects of intervention on all of these age-specific hazards.
+The SAP pre-specified primary model was to assume a single baseline hazard shared across all ages and interventions. Upon inspection of the data we noted that this assumption of a common baseline hazard is clearly violated, at least for the 2-month age group which has a very different pattern of vaccination timings compared to the other ages. For this reason, we instead elect to assume age-specific baseline hazards with homogenous proportional effects of intervention across each of these age-specific hazards.
 
 The primary model was then, for $\text{age} = 1,\ldots,6$, $=
 
@@ -174,14 +176,30 @@ s_\text{age}(d) &= \alpha_{\text{age},0} + \alpha_{\text{age},1}d + \textstyle\s
 \alpha_{\text{age},0} &\sim \text{Normal}(0, 2.5^2) \\
 \alpha_{\text{age},1} &\sim \text{Normal}(0, 2.5^2) \\
 \alpha_{\text{age},m} | \tau_{\text{day}, \text{age}} &\sim \text{Normal}(0, \tau^2_{\text{day}, \text{age}}) \\
-\xi | \tau_{\text{epoch}} &\sim \text{Normal}(0, \tau^2_{\text{epoch}}) \\
-\zeta | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
+\xi_1 &= 0 \\
+\xi_{t} | \tau_{\text{epoch}} &\sim \text{Normal}(\xi_{t-1}, \tau^2_{\text{epoch}}) \\
+\zeta_c | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
 \tau_{\text{day}, \text{age}} &\sim \text{Student-t}^+(3, 0, 10^2) \\
 \tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1) \\
 \end{aligned}
 $$
 
-where $Z$ denotes the penalised spline basis terms which is constant across all ages.
+where $Z$ denotes the penalised spline basis matrix which is constant across all ages.
+
+#### Supplementary
+
+As a supplementary analysis the results from a piecewise-constant hazard model are also reported. Follow-up time (treated as discrete days) was partitioned into six intervals as $\{(-29, -15], (-15, -8], (-8, -1], (-1, 6], (6, 13], (13, 28]\}$ with an age-specific constant baseline hazard assumed to hold within each interval. The interventions are modelled as time-varying, with effect only taking hold in intervals which occur after the message timing.
+
+The vaccination time for infant $i$, denoted $t_i$, is then modelled as
+
+$$
+\begin{aligned}
+h(t_i) &= \lambda_j\mathbb{1}_{(s_{j-1}, s_j]}(t_i)\exp(\eta_{ij})), \quad j=1,\ldots, 6 \\
+H(t_i) &= \int_0^{t_i} h(t_i)\mathrm{d}u \\
+&= \sum_{j=1}^J ... \\
+S(t_i) &= \exp(-H(t_i))
+\end{aligned}
+$$
 
 
 # Results
@@ -266,7 +284,10 @@ The sample-standardised proportion of on-time vaccinations under each interventi
 
 ![Posterior log-odds summaries of sum-to-zero constrained additive effects of SMS messages.](../out/primary/figures/vax-ontime-logodds-additive-interaction-first){#fig-vax-ontime-logodds-additive-interaction-first}
 
-![Sample standardised proportion of on-time vaccinations by SMS message and age of scheduled vaccination.](/out/primary/figures/vax-ontime-cf-age-first){#fig-vax-ontime-cf-age-first}
+![Posterior sample standardised proportion of on-time vaccinations by SMS message and age of scheduled vaccination.](/out/primary/figures/vax-ontime-cf-age-first){#fig-vax-ontime-cf-age-first}
+
+![Posterior difference of standardised proportion of on-time vaccinations by SMS message.](/out/primary/figures/vax-ontime-cf-difference-first){#fig-vax-ontime-cf-difference-first}
+
 
 \clearpage
 
