@@ -501,3 +501,10 @@ ggsave(
 
 p_cf
 ```
+
+# Session {.appendix}
+
+```{r}
+library(sessioninfo)
+session_info()
+```
