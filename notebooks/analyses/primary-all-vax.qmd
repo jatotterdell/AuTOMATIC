@@ -4,8 +4,7 @@ description: |
   The primary analysis only considered first/index vaccinations.
   Here we consider *all* vaccination occasions for all parents.
   This document steps through exploratory analyses and the main analyses.
-execute:
-  echo: false
+order: 5
 ---
 
 ```{r}

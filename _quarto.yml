@@ -13,6 +13,7 @@ website:
 format: 
   html:
     theme: flatly
+    code-fold: true
     fontsize: 0.9em
     max-width: 1500px
     grid:

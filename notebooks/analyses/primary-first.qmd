@@ -1,0 +1,372 @@
+---
+title: Primary outcome for first vaccination occasions
+description: |
+  The primary analysis only considers first vaccinations,
+  irrespective of whether all of the available SMS messages 
+  could have been received or not.
+order: 1
+---
+
+```{r}
+#| label: setup
+# Setup ----
+library(tidyverse)
+library(HRW)
+library(qs)
+library(cmdstanr)
+library(posterior)
+
+library(paletteer)
+library(ggdist)
+library(gt)
+library(patchwork)
+
+options(mc.cores = 4)
+readRenviron(".env")
+refit_model <- FALSE
+
+out_figs <- file.path("out", "primary", "figures")
+out_tabs <- file.path("out", "primary", "tables")
+out_mods <- file.path("out", "primary", "models")
+mod_path <- file.path("stan", "middleware", "automatic_lr_model.stan")
+
+if (!dir.exists(out_figs)) dir.create(out_figs)
+if (!dir.exists(out_tabs)) dir.create(out_tabs)
+if (!dir.exists(out_mods)) dir.create(out_mods)
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = "Libertinus Serif"
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+
+
+# Functions ----
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+```
+
+```{r}
+#| label: data
+# Data ----
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+
+arm_labels <- get_intervention_map() |>
+  mutate(
+    sms_time = case_when(
+      timing == 1 ~ -14,
+      timing == 2 ~ 0,
+      timing == 3 ~ 7
+    ),
+    arm_fac = factor(arm),
+    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
+    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
+    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
+  )
+
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+dat <- dat_all |>
+  filter(vax_first) |>
+  # Some parents have duplicate "first" vaccines, presumably twins
+  # just take one of them
+  filter(row_number() == 1, .by = parent_id) |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 41, 41, epoch))
+
+dat_cc <- dat_all |>
+  filter(vax_first, cc_vax == 1) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 12, 12, epoch))
+
+
+dat_log <- dat |>
+  select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+  rename(age = agegrp)
+standat_log <- make_stan_data_logistic(dat_log)
+
+dat_log_cc <- dat_cc |>
+  select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+  rename(age = agegrp)
+standat_log_cc <- make_stan_data_logistic(dat_log_cc)
+
+
+clinic_label <- dat |>
+  select(clinic, clinic_id) |>
+  distinct() |>
+  arrange(clinic) |>
+  rename(clinic_lab = clinic_id)
+clinic_label_cc <- dat_cc |>
+  select(clinic, clinic_id) |>
+  distinct() |>
+  arrange(clinic) |>
+  rename(clinic_lab = clinic_id)
+
+age_label <- dat |>
+  select(agegrp, age) |>
+  distinct() |>
+  arrange(age) |>
+  rename(age_lab = age) |>
+  mutate(age_lab = fct_inorder(paste0(age_lab, "m")))
+
+epoch_label <- dat |>
+  select(epoch, date_vax_due) |>
+  mutate(date_vaccine_due = as_date(date_vax_due)) |>
+  summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
+  arrange(epoch) |>
+  unite("epoch_lab", min_date, max_date, sep = " - ")
+epoch_label_cc <- dat_cc |>
+  select(epoch, date_vax_due) |>
+  mutate(date_vaccine_due = as_date(date_vax_due)) |>
+  summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
+  arrange(epoch) |>
+  unite("epoch_lab", min_date, max_date, sep = " - ")
+```
+
+# Descriptive
+
+## Enrolment
+
+```{r}
+#| label: fig-enrolments
+#| fig-cap: Date when vaccination is due for first vaccination occasions.
+p_enrol <- plot_enrolments_total(dat)
+ggsave(
+  file.path(out_figs, "enrolment-total-first.pdf"),
+  p_enrol,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_enrol
+```
+
+```{r}
+#| label: fig-enrolments-age
+#| fig-cap: Date when vaccination is due for first vaccination occasions by age of scheduled vaccination.
+p_enrol_age <- plot_enrolments_by(dat, age)
+ggsave(
+  file.path(out_figs, "enrolment-age-first.pdf"),
+  p_enrol_age,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
+p_enrol_age
+```
+
+```{r}
+#| label: fig-enrolments-clinic
+#| fig-cap: Date when vaccination is due for first vaccination occasions by clinic.
+p_enrol_clinic <- plot_enrolments_by(dat, clinic_id, ncol = 4) +
+  scale_x_date(breaks = "4 months")
+ggsave(
+  file.path(out_figs, "enrolment-clinic-first.pdf"),
+  p_enrol_clinic,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+p_enrol_clinic
+```
+
+## Arm allocations
+
+```{r}
+#| label: fig-allocations
+#| fig-cap: Distribution of arm allocations by month of vaccination due date.
+p_allocations <- plot_allocations(dat)
+ggsave(
+  file.path(out_figs, "allocations-first.pdf"),
+  p_allocations,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
+p_allocations
+```
+
+Some clinics did not start in the study until after the control arm was dropped. Some of this late starting clinics also had particularly poor on-time vaccination rates.
+
+```{r}
+#| label: fig-allocations-control-clinic
+#| fig-cap: Allocations to the control arm by clinic.
+dd1 <- dat |>
+  summarise(
+    m = mean(vax_rec_ot),
+    n = n(),
+    n_ctr = sum(arm == 0),
+    .by = clinic_id
+  ) |>
+  arrange(m) |>
+  mutate(clinic_id = fct_inorder(clinic_id))
+
+p_clinic_ontime <- dd1 |>
+  ggplot(aes(clinic_id, m)) +
+  geom_col(aes(y = n / 1500), alpha = 0.5, fill = "grey50") +
+  geom_col(aes(y = n_ctr / 1500), fill = "black", alpha = 0.5) +
+  geom_point() +
+  scale_y_continuous(
+    "Proportion vaccinated on-time",
+    breaks = seq(0, 1, by = 0.1),
+    limits = c(0, 1),
+    sec.axis = sec_axis(
+      ~ . * 1500,
+      name = "Number of due vaccinations",
+      breaks = seq(0, 1500, by = 150)
+    )
+  ) +
+  labs(x = "Clinic")
+
+ggsave(
+  file.path(out_figs, "vax-ontime-clinic-first.pdf"),
+  p_clinic_ontime,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2.5,
+  width = 6
+)
+
+p_clinic_ontime
+```
+
+## SMS receipts
+
+```{r}
+#| label: fig-sms-receipt
+#| fig-cap: Proportion of scheduled SMS messages with a record of receipt.
+p_sms_receipt <- plot_sms_receipts(dat |> filter(arm != 0))
+ggsave(
+  file.path(out_figs, "sms-receipts-first.pdf"),
+  p_sms_receipt,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_sms_receipt
+```
+
+```{r}
+#| label: fig-sms-receipt-reason
+#| fig-cap: Reason for no SMS receipt for sent SMS scheduled.
+p_sms_receipt_type <- plot_sms_receipts_type(dat)
+ggsave(
+  file.path(out_figs, "sms-receipts-type-first.pdf"),
+  p_sms_receipt_type,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_sms_receipt_type
+```
+
+## Timing of vaccinations
+
+```{r}
+#| label: fig-vaccination-timing
+#| fig-cap: Timing of scheduled vaccination relative to the due date.
+p_vax_timing <- plot_vaccination_timing(dat, -28, 28)
+ggsave(
+  file.path(out_figs, "time-to-vax-first.pdf"),
+  p_vax_timing,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_vax_timing
+```
+
+```{r}
+#| label: tbl-vax-ontime-timing-first
+#| tbl-cap: On-time first vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.
+tab <- table_by_age_arm_timing(dat)
+tab_out <- tab |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time first vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-first})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab_out, file = file.path(out_tabs, "vax-ontime-timing-first.tex"))
+tab
+```
+
+```{r}
+#| label: fig-vaccination-timing-cc
+#| fig-cap: Timing of scheduled vaccination relative to the due date for vaccinations contemporaneous with control.
+p_vax_timing_cc <- plot_vaccination_timing(filter(dat, cc_vax == 1), -28, 28)
+ggsave(
+  file.path(out_figs, "time-to-vax-first-contemporaneous.pdf"),
+  p_vax_timing_cc,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_vax_timing_cc
+```
+
+```{r}
+#| label: tbl-vax-ontime-timing-first-cc
+#| tbl-cap: |
+#|  On-time first vaccinations and vaccination timing by age of scheduled 
+#|  vaccination and assigned SMS timing, restricted to first vaccinations contemporaneous with control.
+tab_cc <- table_by_age_arm_timing(dat |> filter(cc_vax == 1))
+tab_cc_out <- tab_cc |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time first vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing, restricted to first vaccinations contemporaneous with control.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-first-cc})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab_cc_out, file = file.path(out_tabs, "vax-ontime-timing-first-cc.tex"))
+tab_cc
+```
+
+## On-time vaccinations
+
+# Model Results
+
+::: {.callout-note hide="true"}
+
+## Diagnostics
+
+:::
+
+## Parameters summaries
+
+## Posterior predictive summaries
+
+## Standardised comparison
