@@ -1,5 +1,6 @@
 ---
 title: Clinic Issues
+order: 2
 ---
 
 ## Early shut-down
@@ -8,7 +9,8 @@ Some clinics were shut-down early due to data/implementation issues.
 
 ### GUI
 
-GUI was not actually able to provide vaccinations at the site due to no clinician. Therefore randomisation at GUI was switched off on xxxx-xx-xx.
+GUI was not actually able to provide vaccinations at the site due to no clinician. 
+Therefore randomisation at GUI was switched off on xxxx-xx-xx.
 
 ### SAL
 

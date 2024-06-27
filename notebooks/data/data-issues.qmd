@@ -2,6 +2,7 @@
 title: AuTOMATIC Data Issues
 description: |
   A notebook to record data issues and challenges encountered in AuTOMATIC.
+order: 1
 ---
 
 ## Background

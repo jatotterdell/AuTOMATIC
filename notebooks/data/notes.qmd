@@ -1,0 +1,10 @@
+---
+title: Notes for AuTOMATIC
+order: 3
+---
+
+- the no message group was dropped from the trial on 2021-12-17 (3121 total participants randomised). Participants who were already allocated to this arm continue to receive no messages for follow-up vaccinations.
+
+- MMH appears to contain many 2 month vaccinations who never attend the site (> 80%). Almost all index vaccinations at MMH are for 2 month vaccinations who never attend.
+
+- TRT has very low vaccine receipts generally (e.g. < 20%).
