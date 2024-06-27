@@ -164,7 +164,7 @@ We modelled the baseline hazard semi-parametrically using penalised low-rank thi
 
 The SAP pre-specified primary model was to assume a single baseline hazard shared across all ages and interventions. Upon inspection of the data we noted that this assumption of a common baseline hazard is clearly violated, at least for the 2-month age group which has a very different pattern of vaccination timings compared to the other ages. For this reason, we instead elect to assume age-specific baseline hazards with homogenous proportional effects of intervention across each of these age-specific hazards.
 
-The primary model was then, for $\text{age} = 1,\ldots,6$, $=
+The primary model was then, for parents $i=1,\ldots,n$,
 
 $$
 \begin{aligned}
@@ -173,8 +173,8 @@ $$
 \eta_{id} &= s_{\text{age}_i}(d) + x_{\text{arm}_i}^\mathsf{T}\beta + \xi_{\text{epoch}_i} + \zeta_{\text{clinic}_i} \\
 s_\text{age}(d) &= \alpha_{\text{age},0} + \alpha_{\text{age},1}d + \textstyle\sum_{m=3}^M \alpha_{\text{age},m} Z_{md} \\
 \beta &\sim \text{Normal}(0, 1) \\
-\alpha_{\text{age},0} &\sim \text{Normal}(0, 2.5^2) \\
-\alpha_{\text{age},1} &\sim \text{Normal}(0, 2.5^2) \\
+\alpha_{\text{age},0} &\sim \text{Normal}(0, 5^2) \\
+\alpha_{\text{age},1} &\sim \text{Normal}(0, 5^2) \\
 \alpha_{\text{age},m} | \tau_{\text{day}, \text{age}} &\sim \text{Normal}(0, \tau^2_{\text{day}, \text{age}}) \\
 \xi_1 &= 0 \\
 \xi_{t} | \tau_{\text{epoch}} &\sim \text{Normal}(\xi_{t-1}, \tau^2_{\text{epoch}}) \\
@@ -185,6 +185,8 @@ s_\text{age}(d) &= \alpha_{\text{age},0} + \alpha_{\text{age},1}d + \textstyle\s
 $$
 
 where $Z$ denotes the penalised spline basis matrix which is constant across all ages.
+
+Due to the computational demand, these models were estimated by running 8 chains for a reduced total of 500 iterations, with 250 warm-up and 250 sampling, resulting in 2,000 posterior draws per model.
 
 #### Supplementary
 
@@ -204,7 +206,7 @@ $$
 
 # Results
 
-## Index Vaccinations (ignoring early receipts)
+## Index Vaccinations (allowing for early receipts)
 
 The current section reports on *first vaccinations* which are just the first scheduled vaccination for a parent following randomisation. This occasion is included in the analysis set, irrespective of whether the parent could have received the SMS message or not (because they were vaccinated too early to have received any of the available SMS timings).
 
@@ -313,11 +315,22 @@ This indicates why the control arm was dropped from the trial, as two SMS messag
 
 This section reports on the secondary analysis of time-to-vaccination using the first vaccination occasion.
 
+@fig-vax-tte-odds-age-first displays posterior summaries for the age-specific hazard and survival curves for the reference group (no SMS message, most recent epoch, and "average" clinic). The model assumes that all other covariate terms have a parallel effect on these log-hazard curve. 
+
+@fig-vax-tte-odds-arm-first shows posterior summaries (median and 95% CrI) for the conditional odds of vaccination for each SMS timing and framing relative to no SMS. The SMS interventions are modelled as time-varying, so the effect of SMS is considered to only apply on the day, or days after, the SMS was scheduled to be sent. @fig-vax-tte-odds-epoch-clinic-first displays posterior summaries for the conditional odds ratios of vaccination for epoch and clinic terms.
+
+The 7-day SMS messages had the highest effect on the conditional odds, but these messages also had the least amount of time in which to have an effect on the outcome. The probability of vaccination by day 28 were similar across all timings.
+
 ![Posterior baseline log-hazard, hazard, survival (unvaccinated), and CDF (vaccinated), by vaccination age.](../out/time-to-event/figures/vax-tte-odds-age-first.pdf){#fig-vax-tte-odds-age-first}
 
 ![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-first){#fig-vax-tte-odds-arm-first}
 
 ![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-first){#fig-vax-tte-odds-epoch-clinic-first}
+
+![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-first.pdf)
+
+![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-first.pdf)
+
 
 \clearpage
 
