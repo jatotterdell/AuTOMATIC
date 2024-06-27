@@ -1,29 +1,35 @@
-# Analysis of all vaccine occasions, rather than just first
-# A few things to note:
-# - the same child may have multiple parents, so expect more parents than randomisations
-#   all parents of the same child get the same SMS
-# - the same parent may have multiple children
-#   each parent gets the same SMS for all of their children
-# So, to allow for multiple vaccination occasions per child, we introduce a random effect for parent only
-# which is assumed to apply for all of their children.
-# No allowance is made for co-parents (e.g. by assigning them the same random effect)
-# but no reason this couldn't be done. Just involves more time and effort than I currently have.
+---
+title: Primary outcome for all vaccination occasions
+description: |
+  The primary analysis only considered first/index vaccinations.
+  Here we consider *all* vaccination occasions for all parents.
+  This document steps through exploratory analyses and the main analyses.
+execute:
+  echo: false
+---
 
-# Setup ----
+```{r}
+#| label: setup
 library(tidyverse)
-library(HRW)
 library(qs)
+
+# Models
+library(HRW)
 library(cmdstanr)
 library(posterior)
 
+# Figures
 library(paletteer)
+library(bayesplot)
 library(ggdist)
-library(gt)
 library(patchwork)
+
+# Tables
+library(gt)
 
 options(mc.cores = 4)
 readRenviron(".env")
-refit_model <- FALSE
+refit_model <- FALSE # Model fit is time consuming, don't run unless necessary.
 
 out_figs <- file.path("out", "primary", "figures")
 out_tabs <- file.path("out", "primary", "tables")
@@ -51,9 +57,11 @@ theme_set(
 source(file.path("R", "middleware", "functions.R"))
 source(file.path("R", "middleware", "trial_params.R"))
 source(file.path("R", "analyses", "primary", "shared.R"))
+```
 
 
-# Data ----
+```{r}
+#| label: data
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
   arrange(date_vax_due)
 
@@ -111,9 +119,93 @@ epoch_label <- dat |>
   summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
+```
 
+# Descriptive Summaries
 
-# Model ----
+## SMS receipts
+
+@fig-sms-receipts-age shows SMS receipts by age and assigned timing.
+The proportion of scheduled vaccinations where an SMS was received looks much lower here than it did for first/index vaccinations. The 18 month vaccinations look particularly poor.
+
+Over time, it looks like the proportion of SMS receipts decreased (@fig-sms-receipts-epoch-age).  
+There's also a lot of variation by clinic (@fig-sms-receipts-clinic-age).
+This may have been due to the increased outages towards the end of the study.
+Will need to track outages over time and compare vaccine receipts.
+
+An exploratory analysis to look at excluding scheduled vaccinations affected by outages and missed SMS's.
+
+```{r}
+#| label: fig-sms-receipts-age
+#| fig-cap: SMS receipts by scheduled age of vaccination and SMS timing.
+#| fig-width: 8
+#| fig-height: 3
+p_sms_receipt_type <- plot_sms_receipts_type(dat)
+p_sms_receipt_type
+```
+
+```{r}
+#| label: fig-sms-receipts-epoch-age
+#| fig-cap: SMS receipts by scheduled age of vaccination, SMS timing, and epoch.
+#| fig-width: 8
+#| fig-height: 5
+dat |>
+  filter(arm != 0) |>
+  mutate(
+    sms_result = case_when(
+      !is.na(date_sms_rec) ~ 1,
+      tt_vax_cens <= sms_time ~ 2,
+      TRUE ~ 3
+    ),
+    sms_result_fac = factor(
+      sms_result,
+      levels = c(3, 2, 1),
+      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+    )
+  ) |>
+  count(age, tim_fac, sms_result_fac, epoch) |>
+  mutate(p = n / sum(n), .by = c(age, tim_fac, epoch)) |>
+  ggplot(aes(epoch, p)) +
+  facet_grid(age ~ tim_fac) +
+  geom_col(aes(fill = sms_result_fac)) +
+  scale_fill_paletteer_d("nord::aurora") +
+  labs(x = "Epoch of vaccination due date", y = "Cumulative proportion", fill = "SMS receipt")
+
+```
+
+```{r}
+#| label: fig-sms-receipts-clinic-age
+#| fig-cap: SMS receipts by scheduled age of vaccination, SMS timing, and clinic.
+#| fig-width: 8
+#| fig-height: 5
+dat |>
+  filter(arm != 0) |>
+  mutate(
+    sms_result = case_when(
+      !is.na(date_sms_rec) ~ 1,
+      tt_vax_cens <= sms_time ~ 2,
+      TRUE ~ 3
+    ),
+    sms_result_fac = factor(
+      sms_result,
+      levels = c(3, 2, 1),
+      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+    )
+  ) |>
+  count(age, tim_fac, sms_result_fac, clinic_id) |>
+  mutate(p = n / sum(n), .by = c(age, tim_fac, clinic_id)) |>
+  ggplot(aes(clinic_id, p)) +
+  facet_grid(age ~ tim_fac) +
+  geom_col(aes(fill = sms_result_fac)) +
+  scale_fill_paletteer_d("nord::aurora") +
+  labs(x = "Clinic", y = "Cumulative proportion", fill = "SMS receipt") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+# Model
+
+```{r}
+#| label: model
 if (refit_model) {
   stanmod <- cmdstan_model(mod_path)
   fit <- stanmod$sample(
@@ -127,9 +219,10 @@ if (refit_model) {
     refresh = 10
   )
   fit$save_object(file.path(out_mods, "primary-model-all.rds"))
+} else {
+  fit <- readRDS(file.path(out_mods, "primary-model-all.rds"))
 }
 
-# Draws ----
 drws <- as_draws_rvars(fit$draws())
 drws$eta <- standat_log$Xdes %**% drws$beta_trt
 drws$lor <- drws$eta - drws$eta[1]
@@ -138,7 +231,40 @@ drws$lor_age <- drws$lor_age - drws$lor_age[4]
 drws$beta_trt_c <- get_design()$Q %**% drws$beta_trt
 drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
 drws_sub <- resample_draws(drws, ndraws = 500)
+```
 
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+fit$diagnostic_summary()
+```
+
+```{r}
+mcmc_trace(fit$draws("beta_trt"))
+```
+
+```{r}
+mcmc_trace(fit$draws("beta_age"))
+```
+
+```{r}
+mcmc_trace(fit$draws("gamma_clinic"))
+```
+
+:::
+
+## Parameter Summaries
+
+The treatment effects look much lower when all vaccination occasions are considered.
+This may be partly due to dilution of effect given increase in missed SMS receipts amongst all vaccination occasions. 
+There seems to be a much stronger trend (epoch) here compared to first/index vaccinations only.
+
+The only arm which still appears adequately effective compared to control is the -14 day, negative framing. But there is still only weak differences between the arms themselves.
+
+```{r}
+#| label: posterior-odds-summary-figures
 p_arm <- bind_cols(
   arm_labels,
   as_tibble(drws["lor"])
@@ -234,10 +360,30 @@ ggsave(
   height = 4,
   width = 6
 )
+```
 
+```{r}
+#| label: fig-posterior-odds-summaries-arm-age
+#| fig-cap: Posterior odds summaries for arm and age terms.
+p_or_1
+```
 
-# Posterior predictive ----
+```{r}
+#| label: fig-posterior-odds-summaries-clinic-epoch
+#| fig-cap: Posterior odds summaries for clinic and epoch terms.
+p_or_2
+```
 
+```{r}
+#| label: fig-posterior-odds-summaries-arm-additive
+#| fig-cap: Posterior summaries of additve arm terms.
+p_params
+```
+
+## Posterior Predictive
+
+```{r}
+#| label: posterior-predictive-summaries
 posterior_predict <- function(drws, standat) {
   eta <- with(drws, {
     drop(
@@ -274,6 +420,11 @@ ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
     clinic = fct_rev(factor(clinic, labels = clinic_label$clinic_lab)),
     epoch = factor(epoch, label = epoch_label$epoch_lab)
   )
+```
+
+```{r}
+#| label: fig-posterior-predictive-model-terms
+#| fig-cap: Posterior predictive summaries by model terms.
 p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
 p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
 p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
@@ -283,6 +434,7 @@ g1 <- (p1 | p2) +
 g2 <- (p3 | p4) +
   plot_layout(guides = "collect")
 g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
+
 ggsave(
   file.path(out_figs, "vax-ontime-postpred-all.pdf"),
   g,
@@ -292,9 +444,16 @@ ggsave(
   width = 6
 )
 
+g
+```
 
-# Counterfactual ----
+## Standardised comparison
 
+```{r}
+#| label: fig-posterior-summary-standardised-vaccination
+#| fig-cap: Standardised probability of on-time vaccination by arm.
+#| fig-width: 6
+#| fig-height: 3
 cf_prediction <- function(drws, arm) {
   eta <- with(drws, {
     drop(
@@ -330,6 +489,7 @@ p_cf <- d_cf |>
   scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+
 ggsave(
   file.path(out_figs, "vax-ontime-cf-age-all.pdf"),
   p_cf,
@@ -338,3 +498,6 @@ ggsave(
   height = 4,
   width = 6
 )
+
+p_cf
+```
