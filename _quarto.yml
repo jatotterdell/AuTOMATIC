@@ -1,8 +1,22 @@
 project: 
+  type: website
   execute-dir: project
   output-dir: "_output"
 
-format: html
+website:
+  title: AuTOMATIC EDA
+  sidebar:
+    style: "docked"
+    search: true
+    contents: notebooks
+
+format: 
+  html:
+    theme: flatly
+    fontsize: 0.9em
+    max-width: 1500px
+    grid:
+      sidebar-width: 400px
 
 engine: knitr
 knitr:

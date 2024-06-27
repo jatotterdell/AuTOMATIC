@@ -1,0 +1,7 @@
+---
+title: AuTOMATIC EDA
+---
+
+This website is used to document notes, results, and outputs relating to the analysis of the AuTOMATIC trial data.
+This site can be used as a reference with more detailed information than what may be provided in the summary report or manuscripts.
+
