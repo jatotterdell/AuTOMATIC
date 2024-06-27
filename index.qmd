@@ -1,5 +1,5 @@
 ---
-title: AuTOMATIC EDA
+title: AuTOMATIC Analyses and Results
 ---
 
 This website is used to document notes, results, and outputs relating to the analysis of the AuTOMATIC trial data.

@@ -4,7 +4,7 @@ project:
   output-dir: "_output"
 
 website:
-  title: AuTOMATIC EDA
+  title: AuTOMATIC Analyses and Results
   sidebar:
     style: "docked"
     search: true
