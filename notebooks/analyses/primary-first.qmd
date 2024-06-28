@@ -321,7 +321,8 @@ tab_out <- tab |>
     r"(\\endfirsthead\\endhead)",
     r"(\\toprule)",
     sep = "\n"
-  ), x = _)
+  ), x = _) |>
+  gsub("=", "*", x = _) # Fix pandoc issue which uses `=` instead of `*` in multi-row
 cat(tab_out, file = file.path(out_tabs, "vax-ontime-timing-first.tex"))
 tab
 ```
@@ -355,7 +356,8 @@ tab_cc_out <- tab_cc |>
     r"(\\endfirsthead\\endhead)",
     r"(\\toprule)",
     sep = "\n"
-  ), x = _)
+  ), x = _) |>
+  gsub("=", "*", x = _) # Fix pandoc issue which uses `=` instead of `*` in multi-row
 cat(tab_cc_out, file = file.path(out_tabs, "vax-ontime-timing-first-cc.tex"))
 tab_cc
 ```

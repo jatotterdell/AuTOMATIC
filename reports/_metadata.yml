@@ -20,5 +20,5 @@ format:
     number-depth: 3
     linestretch: 1.25
     fig-align: center
-    includes:
-      in_header: 'includes.sty'
+    include-in-header:
+      - file: includes.sty
