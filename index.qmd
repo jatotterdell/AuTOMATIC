@@ -5,3 +5,22 @@ title: AuTOMATIC Analyses and Results
 This website is used to document notes, results, and outputs relating to the analysis of the AuTOMATIC trial data.
 This site can be used as a reference with more detailed information than what may be provided in the summary report or manuscripts.
 
+## Primary outcome
+
+The primary outcome is *on-time vaccination* which is defined to be vaccination occasions which occur within 28 days of the scheduled due date. Due to limitations in the data, we allow for early vaccinations (e.g. a vaccination occuring 21 days before the due date is "on-time" just as much as one occuring 21 days after the due date). Any vaccination which is not received within 28 days of the due date is taken to be *not on-time*. Therefore, there is no missing data for this outcome.
+
+## Secondary outcome
+
+The secondary oucome is *time-to-vaccination*, which is defined to be the day of vaccination relative to the schedueld due date, administratively censored at 28 days after the due date.
+
+## First vaccination
+
+The *first vacccination* is defined to be the first scheduled vaccination for any child of a parent. Each parent has at most 1 first vaccination.
+
+## Index vaccnation
+
+The *index vaccination* is defined to be the first vaccination for which the parent would have been eligible for all SMS messages. The earliest message is sent 14 days before the scheduled due date. Therefore, this excludes occasions were vaccination was administered more than 14 days before the scheduled due date. Each parent has at most 1 index vaccination.
+
+## All vaccinations
+
+This is taken to mean *all vaccination* occasions recorded in the system, irrespective of eligibility for SMS messages. Each parent may have multiple children each of which may have multiple schedueld vaccination occasions.

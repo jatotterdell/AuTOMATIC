@@ -28,7 +28,7 @@ library(patchwork)
 # Tables
 library(gt)
 
-options(mc.cores = 4)
+options(mc.cores = 12)
 readRenviron(".env")
 refit_model <- FALSE
 
@@ -361,6 +361,50 @@ tab_cc
 ```
 
 ## On-time vaccinations
+
+```{r}
+#| label: fig-on-time-vax-arm
+#| fig-cap: On-time vaccinations by arm and age.
+p_vax_ontime <- plot_vaccination_on_time(dat)
+p_vax_ontime
+```
+
+```{r}
+#| label: fig-on-time-vax-arm-cc
+#| fig-cap: On-time vaccinations by arm and age (occasions contemporaneous to control).
+p_vax_ontime <- plot_vaccination_on_time(dat_cc)
+p_vax_ontime
+```
+
+```{r}
+#| label: fig-on-time-vax-trends-age
+#| fig-cap: Trends in on-time vaccinations by age.
+p_vax_trends_age <- plot_vaccination_ontime_age_trends(dat)
+ggsave(
+  file.path(out_figs, "vax-ontime-trends-age-first.pdf"),
+  p_vax_trends_age,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
+p_vax_trends_age
+```
+
+```{r}
+#| label: fig-on-time-vax-trends-clinic
+#| fig-cap: Trends in on-time vaccinations by clinic.
+p_vax_trends_clinic <- plot_vaccination_ontime_clinic_trends(dat)
+ggsave(
+  file.path(out_figs, "vax-ontime-trends-clinic-first.pdf"),
+  p_vax_trends_clinic,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 5,
+  width = 6
+)
+p_vax_trends_clinic
+```
 
 # Model Results
 
