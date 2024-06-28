@@ -1,0 +1,393 @@
+---
+title: Primary outcome for index vaccination occasions
+description: |
+  The primary analysis only considers index vaccinations,
+  which are taken to be occasions which could have been eligible
+  for all available SMS messages, i.e., it excludes
+  vaccinations which were given more than 14 days before the due date.
+order: 2
+---
+
+```{r}
+#| label: setup
+#| code-summary: Session setup
+# Setup ----
+library(tidyverse)
+library(qs)
+
+# Models
+library(HRW)
+library(cmdstanr)
+library(posterior)
+
+# Figures
+library(paletteer)
+library(ggdist)
+library(ggh4x)
+library(patchwork)
+
+# Tables
+library(gt)
+
+options(mc.cores = 12)
+readRenviron(".env")
+refit_model <- FALSE
+
+out_figs <- file.path("out", "primary", "figures")
+out_tabs <- file.path("out", "primary", "tables")
+out_mods <- file.path("out", "primary", "models")
+mod_path <- file.path("stan", "middleware", "automatic_lr_model.stan")
+
+if (!dir.exists(out_figs)) dir.create(out_figs)
+if (!dir.exists(out_tabs)) dir.create(out_tabs)
+if (!dir.exists(out_mods)) dir.create(out_mods)
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = "Libertinus Serif"
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+
+
+# Functions ----
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+```
+
+```{r}
+#| label: data
+#| code-summary: Load data
+# Data ----
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+
+arm_labels <- get_intervention_map() |>
+  mutate(
+    sms_time = case_when(
+      timing == 1 ~ -14,
+      timing == 2 ~ 0,
+      timing == 3 ~ 7
+    ),
+    arm_fac = factor(arm),
+    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
+    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
+    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
+  )
+
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+dat <- dat_all |>
+  filter(vax_index) |>
+  # Some parents have duplicate "index" vaccines, presumably twins
+  # just take one of them
+  filter(row_number() == 1, .by = parent_id) |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 41, 41, epoch))
+
+dat_cc <- dat_all |>
+  filter(vax_index, cc_vax == 1) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 12, 12, epoch))
+
+dat_log <- dat |>
+  select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+  rename(age = agegrp)
+standat_log <- make_stan_data_logistic(dat_log)
+
+dat_log_cc <- dat_cc |>
+  select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+  rename(age = agegrp)
+standat_log_cc <- make_stan_data_logistic(dat_log_cc)
+
+clinic_label <- dat |>
+  select(clinic, clinic_id) |>
+  distinct() |>
+  arrange(clinic) |>
+  rename(clinic_lab = clinic_id)
+clinic_label_cc <- dat_cc |>
+  select(clinic, clinic_id) |>
+  distinct() |>
+  arrange(clinic) |>
+  rename(clinic_lab = clinic_id)
+
+age_label <- dat |>
+  select(agegrp, age) |>
+  distinct() |>
+  arrange(age) |>
+  rename(age_lab = age) |>
+  mutate(age_lab = fct_inorder(paste0(age_lab, "m")))
+
+epoch_label <- dat |>
+  select(epoch, date_vax_due) |>
+  mutate(date_vaccine_due = as_date(date_vax_due)) |>
+  summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
+  arrange(epoch) |>
+  unite("epoch_lab", min_date, max_date, sep = " - ")
+epoch_label_cc <- dat_cc |>
+  select(epoch, date_vax_due) |>
+  mutate(date_vaccine_due = as_date(date_vax_due)) |>
+  summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
+  arrange(epoch) |>
+  unite("epoch_lab", min_date, max_date, sep = " - ")
+```
+
+# Descriptive
+
+## Enrolment
+
+```{r}
+#| label: fig-enrolments
+#| fig-cap: Date when vaccination is due for index vaccination occasions.
+p_enrol <- plot_enrolments_total(dat)
+ggsave(
+  file.path(out_figs, "enrolment-total-index.pdf"),
+  p_enrol,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_enrol
+```
+
+
+```{r}
+#| label: fig-enrolments-age
+#| fig-cap: Date when vaccination is due for index vaccination occasions by age of scheduled vaccination.
+p_enrol_age <- plot_enrolments_by(dat, age)
+ggsave(
+  file.path(out_figs, "enrolment-age-index.pdf"),
+  p_enrol_age,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
+p_enrol_age
+```
+
+```{r}
+#| label: fig-enrolments-clinic
+#| fig-cap: Date when vaccination is due for index vaccination occasions by clinic.
+p_enrol_clinic <- plot_enrolments_by(dat, clinic_id, ncol = 4) +
+  scale_x_date(breaks = "4 months")
+ggsave(
+  file.path(out_figs, "enrolment-clinic-index.pdf"),
+  p_enrol_clinic,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+p_enrol_clinic
+```
+
+## Arm allocations
+
+```{r}
+#| label: fig-allocations
+#| fig-cap: Distribution of arm allocations by month of vaccination due date.
+p_allocations <- plot_allocations(dat)
+ggsave(
+  file.path(out_figs, "allocations-index.pdf"),
+  p_allocations,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
+p_allocations
+```
+
+
+## SMS receipts
+
+```{r}
+#| label: fig-sms-receipt
+#| fig-cap: Proportion of scheduled SMS messages with a record of receipt.
+p_sms_receipt <- plot_sms_receipts(dat |> filter(arm != 0))
+ggsave(
+  file.path(out_figs, "sms-receipts-index.pdf"),
+  p_sms_receipt,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_sms_receipt
+```
+
+```{r}
+#| label: fig-sms-receipt-reason
+#| fig-cap: Reason for no SMS receipt for sent SMS scheduled.
+p_sms_receipt_type <- plot_sms_receipts_type(dat)
+ggsave(
+  file.path(out_figs, "sms-receipts-type-index.pdf"),
+  p_sms_receipt_type,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_sms_receipt_type
+```
+
+
+## Timing of vaccinations
+
+```{r}
+#| label: fig-vaccination-timing
+#| fig-cap: Timing of scheduled vaccination relative to the due date.
+p_vax_timing <- plot_vaccination_timing(dat, -28, 28)
+ggsave(
+  file.path(out_figs, "time-to-vax-index.pdf"),
+  p_vax_timing,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_vax_timing
+```
+
+```{r}
+#| label: tbl-vax-ontime-timing-index
+#| tbl-cap: On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.
+tab <- table_by_age_arm_timing(dat)
+tab_out <- tab |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time first vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-index})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _) |>
+  gsub("=", "*", x = _) # Fix pandoc issue which uses `=` instead of `*` in multi-row
+cat(tab_out, file = file.path(out_tabs, "vax-ontime-timing-index.tex"))
+tab
+```
+
+```{r}
+#| label: fig-vaccination-timing-cc
+#| fig-cap: Timing of scheduled vaccination relative to the due date for vaccinations contemporaneous with control.
+p_vax_timing_cc <- plot_vaccination_timing(filter(dat, cc_vax == 1), -28, 28)
+ggsave(
+  file.path(out_figs, "time-to-vax-index-contemporaneous.pdf"),
+  p_vax_timing_cc,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_vax_timing_cc
+```
+
+```{r}
+#| label: tbl-vax-ontime-timing-index-cc
+#| tbl-cap: |
+#|  On-time index vaccinations and vaccination timing by age of scheduled
+#|  vaccination and assigned SMS timing, restricted to index vaccinations contemporaneous with control.
+tab_cc <- table_by_age_arm_timing(dat |> filter(cc_vax == 1))
+tab_cc_out <- tab_cc |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing, restricted to index vaccinations contemporaneous with control.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-index-cc})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _) |>
+  gsub("=", "*", x = _) # Fix pandoc issue which uses `=` instead of `*` in multi-row
+cat(tab_cc_out, file = file.path(out_tabs, "vax-ontime-timing-index-cc.tex"))
+tab_cc
+```
+
+## On-time vaccinations
+
+# Model Results
+
+```{r}
+#| label: model
+#| code-summary: Model fit
+# Model ----
+if (refit_model) {
+  stanmod <- cmdstan_model(mod_path)
+  fit <- stanmod$sample(
+    data = standat_log,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 2500,
+    adapt_delta = 0.98
+  )
+  fit$save_object(file.path(out_mods, "primary-model-index.rds"))
+
+  fit_cc <- stanmod$sample(
+    data = standat_log_cc,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 2500,
+    adapt_delta = 0.98
+  )
+  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc.rds"))
+} else {
+  fit <- readRDS(file.path(out_mods, "primary-model-index.rds"))
+  fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc.rds"))
+}
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws())
+drws$eta <- standat_log$Xdes %**% drws$beta_trt
+drws$lor <- drws$eta - drws$eta[1]
+drws$lor_age <- standat_log$Wdes %**% drws$beta_age
+drws$lor_age <- drws$lor_age - drws$lor_age[4]
+drws$beta_trt_c <- get_design()$Q %**% drws$beta_trt
+drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
+drws_sub <- resample_draws(drws, ndraws = 500)
+
+# Contemporaneous with controls posterior ----
+drws_cc <- as_draws_rvars(fit_cc$draws())
+drws_cc$eta <- standat_log_cc$Xdes %**% drws_cc$beta_trt
+drws_cc$lor <- drws_cc$eta - drws_cc$eta[1]
+drws_cc$lor_age <- standat_log_cc$Wdes %**% drws_cc$beta_age
+drws_cc$lor_age <- drws_cc$lor_age - drws_cc$lor_age[4]
+drws_cc$beta_trt_c <- get_design()$Q %**% drws_cc$beta_trt
+drws_cc$beta_me <- get_design()$Xmain %**% drws_cc$beta_trt_c
+drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary
+fit$diagnostic_summary()
+fit_cc$diagnostic_summary()
+```
+
+:::
