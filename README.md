@@ -68,3 +68,7 @@ where the messages are:
 - 2, 6, 10 - negative
 - 3, 7, 11 - neutral
 - 4, 8, 12 - social norm
+
+## Results
+
+The most detailed results of the data analyses will be on the analysis site pages [available here](https://pages.github.sydney.edu.au/jtot3728/AuTOMATIC/)
