@@ -9,8 +9,7 @@ Some clinics were shut-down early due to data/implementation issues.
 
 ### GUI
 
-GUI was not actually able to provide vaccinations at the site due to no clinician. 
-Therefore randomisation at GUI was switched off on xxxx-xx-xx.
+GUI was not actually able to provide vaccinations at the site due to no clinician. Therefore randomisation at GUI was switched off on xxxx-xx-xx.
 
 ### SAL
 
@@ -19,3 +18,29 @@ SAL was a constant problem for the project. We decided to switch it off on 2024-
 ## Intermittent outages
 
 In addition to the early switch-offs there were intermittent outages throughout the project. For the most part, we just allow for these as part of the system being used, but may investigate excluding them as well. Such instances will be listed here.
+
+Known outages:
+
+|                     |          |
+|---------------------|----------|
+| Date                | Clinic/s |
+| 3/11/23 – 5/11/23   | EMT      |
+| 10/11/23 – 12/11/23 | TRT      |
+| 04/12/23 – 5/12/23  | EMT      |
+| 12/12/23 – 15/12/23 | GVL      |
+| 30/12/23 – 31/12/23 | TVB      |
+| 3/01/23 – 9/1/23    | GVL      |
+| 09/01/24 – 30/01/24 | SAL      |
+| 18/01/24 – 24/01/24 | GVL      |
+| 22/01/24 – 24/01/24 | 255      |
+| 27/01/24 – 30/01/24 | MML      |
+| 27/01/24 – 30/01/24 | 255      |
+| 28/01/24 – 30/01/24 | PLZ      |
+| 01/02/24 – 11/02/24 | PDS      |
+| 06/02/24 – 25/02/24 | EDP      |
+| 16/02/24 – 17/02/24 | LCS      |
+| 16/02/24 – 20/02/24 | PDS      |
+| 25/02/24 – 28/02/24 | MML      |
+| 26/02/24 – 13/05/24 | EDP      |
+| 15/04/24 – 22/04/24 | TVB      |
+| 06/05/24 – 09/05/24 | SHP      |

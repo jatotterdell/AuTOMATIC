@@ -53,6 +53,16 @@ theme_set(
     )
 )
 
+theme_html <- theme_bw(
+  base_size = 12,
+  base_family = "Libertinus Serif"
+) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(linewidth = 0.25),
+    strip.background = element_rect(fill = "white")
+  )
+
 # Functions ----
 source(file.path("R", "middleware", "functions.R"))
 source(file.path("R", "middleware", "trial_params.R"))
@@ -64,20 +74,6 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 #| code-summary: Load data
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
-
-arm_labels <- get_intervention_map() |>
-  mutate(
-    sms_time = case_when(
-      timing == 1 ~ -14,
-      timing == 2 ~ 0,
-      timing == 3 ~ 7
-    ),
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
-  )
-
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 dat <- dat_all |>
   filter(vax_first) |>
@@ -155,7 +151,10 @@ epoch_label_cc <- dat_cc |>
 
 ```{r}
 #| label: fig-enrolments
+#| code-summary: First vaccination due dates
 #| fig-cap: Date when vaccination is due for first vaccination occasions.
+#| fig-width: 5
+#| fig-height: 3
 p_enrol <- plot_enrolments_total(dat)
 ggsave(
   file.path(out_figs, "enrolment-total-first.pdf"),
@@ -170,6 +169,7 @@ p_enrol
 
 ```{r}
 #| label: fig-enrolments-age
+#| code-summary: First vaccination due dates by age
 #| fig-cap: Date when vaccination is due for first vaccination occasions by age of scheduled vaccination.
 p_enrol_age <- plot_enrolments_by(dat, age)
 ggsave(
@@ -185,6 +185,7 @@ p_enrol_age
 
 ```{r}
 #| label: fig-enrolments-clinic
+#| code-summary: First vaccination due dates by clinic
 #| fig-cap: Date when vaccination is due for first vaccination occasions by clinic.
 p_enrol_clinic <- plot_enrolments_by(dat, clinic_id, ncol = 4) +
   scale_x_date(breaks = "4 months")
@@ -201,8 +202,10 @@ p_enrol_clinic
 
 ## Arm allocations
 
+Due to response adaptive randomisation, the target allocations to the available interventions changed over the course of the trial following each of the 16 interim analyses. The number of due vaccinations assigned to each arm by month are in @fig-allocations-first. The control arm was dropped on 2021-12-17 meaning that there were no control arm vaccinations due after 2022-01-14.
+
 ```{r}
-#| label: fig-allocations
+#| label: fig-allocations-first
 #| fig-cap: Distribution of arm allocations by month of vaccination due date.
 p_allocations <- plot_allocations(dat)
 ggsave(
@@ -216,11 +219,49 @@ ggsave(
 p_allocations
 ```
 
-Some clinics did not start in the study until after the control arm was dropped. Some of this late starting clinics also had particularly poor on-time vaccination rates.
+```{r}
+#| label: fig-allocation-alt-first
+#| fig-cap: Proportion of due vaccinations assigned to each SMS combination by month of vaccination due date.
+#| fig-width: 7
+#| fig-height: 6
+design <- "
+  A##
+  BCD
+  EFG
+  HIJ
+  KLM
+"
+dat |>
+  count(arm, month = floor_date(date_vax_due, "month")) |>
+  left_join(arm_labels, by = "arm") |>
+  mutate(p = n / sum(n), .by = month) |>
+  arrange(arm) |>
+  ggplot(aes(month, p)) +
+  # facet_grid2(frm_fac ~ tim_fac, render_empty = FALSE) +
+  facet_manual(vars(frm_fac, tim_fac), design = design) +
+  geom_col() +
+  scale_x_date(
+    "Month vaccination due",
+    breaks = "1 month", expand = c(0, 0)
+  ) +
+  scale_fill_manual(
+    "Arm",
+    values = prismatic::color(c("black", paletteer::paletteer_c("viridis::viridis", 12)))
+  ) +
+  scale_y_continuous("Proportion assigned to arm", expand = c(0, 0)) +
+  theme_html +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+Some clinics did not start in the study until after the control arm was dropped. Some of these late starting clinics also had particularly poor on-time vaccination rates (@fig-allocations-control-clinic).
 
 ```{r}
 #| label: fig-allocations-control-clinic
-#| fig-cap: Allocations to the control arm by clinic.
+#| fig-cap: |
+#|    On-time vaccination by clinic and number of scheduled first vaccinations.
+#|    Dark grey bars show the number of scheduled first vaccinations allocated to the control arm for each clinic.
+#|    Control SMS's were mostly: MML, KSL, PDS, and SHP.
+#| fig-height: 3
 dd1 <- dat |>
   summarise(
     m = mean(vax_rec_ot),
@@ -262,9 +303,13 @@ p_clinic_ontime
 
 ## SMS receipts
 
+The proportion of first vaccinations where a SMS receipt date was recorded are shown in @fig-sms-receipts-first. SMS receipts are not expected to be at 100% due to early vaccinations and system outages. Due to early vaccinations, only around half or fewer 2 month vaccination occasions received an SMS. As to be expected, the proportion of occasions assigned to the 7 days after due date timing that received in SMS is substantially lower than the other timings. No participants in the control group had a record of having received an SMS message.
+
+
 ```{r}
-#| label: fig-sms-receipt
+#| label: fig-sms-receipts-first
 #| fig-cap: Proportion of scheduled SMS messages with a record of receipt.
+#| fig-height: 3
 p_sms_receipt <- plot_sms_receipts(dat |> filter(arm != 0))
 ggsave(
   file.path(out_figs, "sms-receipts-first.pdf"),
@@ -274,12 +319,16 @@ ggsave(
   height = 2,
   width = 6
 )
-p_sms_receipt
+p_sms_receipt +
+  theme_html
 ```
 
+Most of the vaccinations with no SMS record were due to vaccination occuring before the SMS was due to be sent [@fig-sms-receipts-type-first]. The remaining occasions have no record of receipt due to either system limitations (see data details), or system outages.
+
 ```{r}
-#| label: fig-sms-receipt-reason
+#| label: fig-sms-receipts-type-first
 #| fig-cap: Reason for no SMS receipt for sent SMS scheduled.
+#| fig-height: 3
 p_sms_receipt_type <- plot_sms_receipts_type(dat)
 ggsave(
   file.path(out_figs, "sms-receipts-type-first.pdf"),
@@ -292,7 +341,43 @@ ggsave(
 p_sms_receipt_type
 ```
 
+SMS receipts for first vaccinations looked consistent over time (@fig-sms-receipt-trends).
+
+```{r}
+#| label: fig-sms-receipt-trends
+#| fig-cap: Trends of SMS receipts by month vaccination due.
+dat |>
+  select(
+    age, arm, tim_fac, sms_time, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens
+  ) |>
+  filter(arm != 0) |>
+  arrange(age) |>
+  mutate(
+    age = fct_inorder(paste0(age, "m")),
+    due_month = floor_date(date_vax_due, unit = "month"),
+    sms_result = case_when(
+      !is.na(date_sms_rec) ~ 1,
+      tt_vax_cens <= sms_time ~ 2,
+      TRUE ~ 3
+    ),
+    sms_result_fac = factor(
+      sms_result,
+      levels = c(3, 2, 1),
+      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+    )
+  ) |>
+  dplyr::count(age, tim_fac, sms_result_fac, due_month) |>
+  mutate(p = n, .by = c(age, tim_fac)) |>
+  ggplot(aes(due_month, p)) +
+  facet_grid2(age ~ tim_fac, scales = "free_y") +
+  geom_col(aes(fill = sms_result_fac)) +
+  scale_fill_paletteer_d("nord::aurora") +
+  labs(x = "Date of scheduled vaccination (month)", y = "Cumulative count", fill = "SMS receipt")
+```
+
 ## Timing of vaccinations
+
+Timing of vaccine receipt relative to the scheduled due date is shown in @fig-vaccination-timing. These are not directly comparable due to the changes in allocations and available clinics over time.
 
 ```{r}
 #| label: fig-vaccination-timing
@@ -327,12 +412,16 @@ cat(tab_out, file = file.path(out_tabs, "vax-ontime-timing-first.tex"))
 tab
 ```
 
+Timing of vaccine receipt relative to the scheduled due date is shown in @fig-vaccination-timing-cc for only those first vaccinations which were concurrent with the control group. The control group looked poor amongst 2m, 18m, and 48m vaccinations but was comparable for other ages. 
+
+The 7-day timing stood out, however, not the difference could not always be attributable to the SMS, for example @tbl-vax-ontime-timing-first-cc shows that for 6m vaccinations, the 7-day timing had a higher proportion of  vaccinations occuring within 7 days of the due date, which is prior to the SMS being sent.
+
 ```{r}
 #| label: fig-vaccination-timing-cc
 #| fig-cap: Timing of scheduled vaccination relative to the due date for vaccinations contemporaneous with control.
 p_vax_timing_cc <- plot_vaccination_timing(filter(dat, cc_vax == 1), -28, 28)
 ggsave(
-  file.path(out_figs, "time-to-vax-first-contemporaneous.pdf"),
+  file.path(out_figs, "time-to-vax-first-cc.pdf"),
   p_vax_timing_cc,
   device = cairo_pdf,
   dpi = 144,
@@ -341,6 +430,8 @@ ggsave(
 )
 p_vax_timing_cc
 ```
+
+Timing of vaccine receipt relative to the scheduled due date is shown in @fig-vaccination-timing-notcc for only those first vaccinations which were **not** concurrent with the control group.
 
 ```{r}
 #| label: tbl-vax-ontime-timing-first-cc
@@ -359,6 +450,58 @@ tab_cc_out <- tab_cc |>
   ), x = _) |>
   gsub("=", "*", x = _) # Fix pandoc issue which uses `=` instead of `*` in multi-row
 cat(tab_cc_out, file = file.path(out_tabs, "vax-ontime-timing-first-cc.tex"))
+tab_cc
+```
+
+```{r}
+#| label: fig-vaccination-timing-notcc
+#| fig-cap: Timing of scheduled vaccination relative to the due date for vaccinations not contemporaneous with control.
+cols <- paletteer_d("nord::aurora", n = 3)
+p_vax_timing_notcc <- dat |>
+  filter(cc_vax == 0) |>
+  mutate(tt_vax_cens = if_else(tt_vax_cens > 28 | is.na(tt_vax_cens), 28 + 1, tt_vax_cens)) |>
+  mutate(timing = factor(timing, labels = c("-14 days", "0 days", "7 days"))) |>
+  ggplot(aes(tt_vax_cens)) +
+  facet_wrap(~age, scales = "free_y") +
+  stat_ecdf(aes(colour = timing), geom = "step", pad = FALSE) +
+  geom_vline(xintercept = c(-14, 0, 7), linetype = 2) +
+  coord_cartesian(xlim = c(-28, 28), expand = FALSE) +
+  scale_x_continuous(breaks = seq(-28, 28, by = 7)) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  labs(
+    y = "Cumulative proportion\nvaccinated",
+    x = "Days to vaccination (from due date)",
+    colour = "Timing"
+  ) +
+  scale_colour_manual(values = c(cols))
+ggsave(
+  file.path(out_figs, "time-to-vax-first-notcc.pdf"),
+  p_vax_timing_notcc,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+p_vax_timing_notcc
+```
+
+```{r}
+#| label: tbl-vax-ontime-timing-first-notcc
+#| tbl-cap: |
+#|  On-time first vaccinations and vaccination timing by age of scheduled
+#|  vaccination and assigned SMS timing, restricted to first vaccinations *not* contemporaneous with control.
+tab_cc <- table_by_age_arm_timing(dat |> filter(cc_vax == 0))
+tab_cc_out <- tab_cc |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time first vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing, restricted to first vaccinations not ontemporaneous with control.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-first-notcc})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _) |>
+  gsub("=", "*", x = _) # Fix pandoc issue which uses `=` instead of `*` in multi-row
+cat(tab_cc_out, file = file.path(out_tabs, "vax-ontime-timing-first-notcc.tex"))
 tab_cc
 ```
 
@@ -478,6 +621,10 @@ fit_cc$diagnostic_summary()
 ## Parameters summaries
 
 ### All first vaccinations
+
+@tbl-posterior-odds-trt-first summarises the conditional posterior odds of on-time vaccination for each SMS combination. The best performing SMS was -14 days + negative framing (1.36 [1.09, 1.71]), however many SMS options were probably effective and there was insufficient precision to differentiate between the effectiveness of SMS messages. Posterior ranks are shwon in @fig-posterior-ranks-arm. 
+
+On-time vaccinations tended to decrease over time (@fig-posterior-summary-clinic-epoch).
 
 ```{r}
 #| label: tbl-posterior-odds-trt-first
@@ -616,7 +763,61 @@ p_or_2
 p_params
 ```
 
+```{r}
+#| label: fig-posterior-summary-arm-relative-3
+#| fig-cap: |
+#|    Posterior summaries for odds ratio of on-time vaccination
+#|    relative to best performing arm, -14 days with negative framing.
+as_tibble(drop(drws$lor - drws$lor[3, ])) |>
+  rownames_to_column(var = "arm") |>
+  mutate(arm = as.numeric(arm) - 1) |>
+  left_join(arm_labels, by = "arm") |>
+  ggplot(aes(y = frm_fac, xdist = exp(value))) +
+  facet_grid(tim_fac ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Relative SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 0.91, 1, 1.1, 1.25, 1.5, 2)) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+```
+
+```{r}
+#| label: fig-posterior-ranks-arm
+#| fig-cap: |
+#|    Posterior ranks by conditional odds of on-time vaccination.
+r <- rvar_ordered(rfun(rank)(-drws$lor))
+
+ff <- function(x) {
+  sapply(1:13, \(z) x == z)
+}
+
+rr <- as_tibble(rfun(ff)(r))
+colnames(rr) <- paste0("rank_", 1:13)
+
+rank_dat <- tibble(
+  arm = 0:12,
+  rank = r
+) |>
+  left_join(arm_labels, by = "arm") |>
+  bind_cols(rr)
+
+rank_dat_long <- rank_dat |>
+  select(arm, tim_fac, frm_fac, starts_with("rank_")) |>
+  pivot_longer(rank_1:rank_13, names_sep = "_", names_to = c(NA, "rank")) |>
+  mutate(rank_num = as.numeric(rank)) |>
+  mutate(value_cn = rfun(cumsum)(value), .by = arm)
+
+ggplot(rank_dat_long, aes(x = rank_num, y = mean(value))) +
+  facet_grid(frm_fac ~ tim_fac) +
+  geom_col() +
+  # geom_step(aes(y = mean(value_cn))) +
+  labs(x = "Rank (1 - best, 13 - worst)", y = "Marginal probability of rank")
+```
+
 ### First vaccinations contemporaneous with control
+
+Here attention is restricted to the subset of first vaccinations which were concurrent with the availability of the control group.
 
 ```{r}
 #| label: tbl-posterior-odds-trt-first-cc
@@ -753,6 +954,110 @@ p_or_2
 p_params
 ```
 
+```{r}
+#| label: fig-posterior-ranks-arm-cc
+#| fig-cap: |
+#|    Posterior ranks by conditional odds of on-time vaccination.
+r <- rvar_ordered(rfun(rank)(-drws_cc$lor))
+
+ff <- function(x) {
+  sapply(1:13, \(z) x == z)
+}
+
+rr <- as_tibble(rfun(ff)(r))
+colnames(rr) <- paste0("rank_", 1:13)
+
+rank_dat <- tibble(
+  arm = 0:12,
+  rank = r
+) |>
+  left_join(arm_labels, by = "arm") |>
+  bind_cols(rr)
+
+rank_dat_long <- rank_dat |>
+  select(arm, tim_fac, frm_fac, starts_with("rank_")) |>
+  pivot_longer(rank_1:rank_13, names_sep = "_", names_to = c(NA, "rank")) |>
+  mutate(rank_num = as.numeric(rank)) |>
+  mutate(value_cn = rfun(cumsum)(value), .by = arm)
+
+ggplot(rank_dat_long, aes(x = rank_num, y = mean(value))) +
+  facet_grid(frm_fac ~ tim_fac) +
+  geom_col() +
+  # geom_step(aes(y = mean(value_cn))) +
+  labs(x = "Rank (1 - best, 13 - worst)", y = "Marginal probability of rank")
+```
+
+## Standardised comparison
+
+### All first vaccinations
+
+```{r}
+#| label: fig-standardised-on-time-vaccination
+#| fig-cap: Standardised probability of on time vaccinations by study arm.
+res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
+names(res) <- paste0("arm_", arm_labels$arm)
+res <- as_tibble(res)
+dat_log_cf <- bind_cols(dat_log, res)
+
+d_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  left_join(age_label, by = c("age" = "agegrp"))
+p_cf <- d_cf |>
+  ggplot(aes(xdist = cf, y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval(point_size = 1.5) +
+  labs(
+    x = "Standardised (to sample) proportion vaccinated on-time",
+    y = "SMS message timing/framing"
+  ) +
+  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-age-first.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+p_cf
+```
+
+```{r}
+#| label: fig-standardised-on-time-vaccination-diff
+#| fig-cap: Difference in standardised probability of on time vaccinations by study arm relative to no SMS.
+p_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(dif = cf - cf[1]) |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  ggplot(aes(y = frm_fac, xdist = dif)) +
+  ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval() +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(
+    x = "Difference in standardised proportion\nof on-time vaccination",
+    y = "SMS message timing/framing"
+  ) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-difference-first.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 3
+)
+p_cf
+```
+
+
 ## Posterior predictive summaries
 
 ### All first vaccinations
@@ -833,75 +1138,6 @@ ggsave(
 g
 ```
 
-## Standardised comparison
-
-### All first vaccinations
-
-```{r}
-#| label: fig-standardised-on-time-vaccination
-#| fig-cap: Standardised probability of on time vaccinations by study arm.
-res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
-names(res) <- paste0("arm_", arm_labels$arm)
-res <- as_tibble(res)
-dat_log_cf <- bind_cols(dat_log, res)
-
-d_cf <- dat_log_cf |>
-  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
-  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
-  mutate(arm = as.numeric(arm)) |>
-  left_join(arm_labels, by = "arm") |>
-  left_join(age_label, by = c("age" = "agegrp"))
-p_cf <- d_cf |>
-  ggplot(aes(xdist = cf, y = frm_fac)) +
-  facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval(point_size = 1.5) +
-  labs(
-    x = "Standardised (to sample) proportion vaccinated on-time",
-    y = "SMS message timing/framing"
-  ) +
-  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
-  scale_y_discrete(limits = rev) +
-  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-ggsave(
-  file.path(out_figs, "vax-ontime-cf-age-first.pdf"),
-  p_cf,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
-p_cf
-```
-
-```{r}
-#| label: fig-standardised-on-time-vaccination-diff
-#| fig-cap: Difference in standardised probability of on time vaccinations by study arm relative to no SMS.
-p_cf <- dat_log_cf |>
-  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
-  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
-  mutate(dif = cf - cf[1]) |>
-  mutate(arm = as.numeric(arm)) |>
-  left_join(arm_labels, by = "arm") |>
-  ggplot(aes(y = frm_fac, xdist = dif)) +
-  ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
-  geom_vline(xintercept = 0, linetype = 2) +
-  labs(
-    x = "Difference in standardised proportion\nof on-time vaccination",
-    y = "SMS message timing/framing"
-  ) +
-  scale_y_discrete(limits = rev) +
-  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-ggsave(
-  file.path(out_figs, "vax-ontime-cf-difference-first.pdf"),
-  p_cf,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 3
-)
-p_cf
-```
 
 # Session {.appendix}
 

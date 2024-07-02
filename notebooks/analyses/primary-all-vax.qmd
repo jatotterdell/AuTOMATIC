@@ -9,6 +9,7 @@ order: 3
 
 ```{r}
 #| label: setup
+#| code-summary: Session setup
 library(tidyverse)
 library(qs)
 
@@ -61,22 +62,9 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 
 ```{r}
 #| label: data
+#| code-summary: Data
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
   arrange(date_vax_due)
-
-arm_labels <- get_intervention_map() |>
-  mutate(
-    sms_time = case_when(
-      timing == 1 ~ -14,
-      timing == 2 ~ 0,
-      timing == 3 ~ 7
-    ),
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
-  )
-
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat <- dat_all |>
@@ -120,32 +108,125 @@ epoch_label <- dat |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 ```
 
+# Data
+
+## Issues
+
+It looks like there may an issue with one of the parent ID's at the MMH site. The following parent who is associated with 10 child ID's with due dates all around the same time. I assume that this may have been a system issue.
+
+```{r}
+dat |> 
+  filter(parent_id == "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |> 
+  select(parent_id, child_id, age, date_vax_due, date_vax_rec) |>
+  arrange(date_vax_due) |> 
+  print(n = Inf)
+```
+
 # Descriptive Summaries
+
+## Due dates
+
+```{r}
+#| label: fig-enrolments
+#| code-summary: Vaccination due dates
+#| fig-cap: Vaccination due dates.
+#| fig-width: 5
+#| fig-height: 3
+e_dat <- dat |>
+  select(date_vax_due) |>
+  summarise(n = n(), .by = date_vax_due) |>
+  complete(date_vax_due = full_seq(date_vax_due, 1), fill = list(n = 0)) |>
+  mutate(cn = cumsum(n))
+max_n <- max(e_dat$cn)
+e_dat_month <- dat |>
+  transmute(
+    year_date_vax_due = year(date_vax_due),
+    month_date_vax_due = month(date_vax_due),
+    mnth_days = days_in_month(date_vax_due),
+    floor_date_vax_due = floor_date(date_vax_due, "month")
+  ) |>
+  summarise(n = n(), .by = everything()) |>
+  mutate(cn = cumsum(n))
+max_n_month <- 800
+p_enrol <- e_dat |>
+  ggplot() +
+  geom_rect(
+    data = e_dat_month,
+    aes(
+      xmin = floor_date_vax_due, xmax = floor_date_vax_due + mnth_days,
+      ymin = 0, ymax = n
+    ), colour = "white", fill = "grey70", linewidth = 0.1
+  ) +
+  geom_step(aes(date_vax_due, cn / max_n * max_n_month)) +
+  # geom_col(aes(y = nscale)) +
+  scale_x_date(
+    "Date vaccination due",
+    breaks = "2 months",
+    limits = as_date(c("2021-02-01", "2024-04-01")),
+    expand = c(0, 0)
+  ) +
+  scale_y_continuous("Monthly index\nvaccinations(bars)",
+    breaks = seq(0, max_n_month, 100),
+    labels = scales::comma,
+    sec.axis = sec_axis(
+      ~ max_n * . / max_n_month,
+      name = "Cumulative index\nvaccinations(line)",
+      breaks = seq(0, 21000, 1000)
+    )
+  ) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
 
 ## SMS receipts
 
-@fig-sms-receipts-age shows SMS receipts by age and assigned timing.
-The proportion of scheduled vaccinations where an SMS was received looks much lower here than it did for first/index vaccinations. The 18 month vaccinations look particularly poor.
+@fig-sms-receipts-age shows SMS receipts by age and assigned timing by whether it was the first or a subsequent vaccination.
+The proportion of scheduled vaccinations where an SMS was received looks much lower here than it did for first/index vaccinations. The 18 month vaccinations look particularly poor. It's not immediately clear to me why this should be the case.
 
-Over time, it looks like the proportion of SMS receipts decreased (@fig-sms-receipts-epoch-age).  
+Over time, it looks like the proportion of SMS receipts decreased but only for subsequent vaccinations, not first vaccinations (@fig-sms-receipts-month-age). This may partly be due to the system limitations (e.g. SMS receipt doesn't come through until they are due for the next scheduled vaccination, so, inevitably, the vaccination occasions due later are less likely to have a record of SMS receipt). This may have been partly due to the increased outages towards the end of the study.
+
 There's also a lot of variation by clinic (@fig-sms-receipts-clinic-age).
-This may have been due to the increased outages towards the end of the study.
-Will need to track outages over time and compare vaccine receipts.
+We will need to track outages over time and compare vaccine receipts, while keeping in mind missing records.
 
 An exploratory analysis to look at excluding scheduled vaccinations affected by outages and missed SMS's.
 
 ```{r}
 #| label: fig-sms-receipts-age
-#| fig-cap: SMS receipts by scheduled age of vaccination and SMS timing.
+#| fig-cap: | 
+#|    SMS receipts by scheduled age of vaccination, SMS timing, and whether the 
+#|    scheduled vaccination was first (TRUE) or not (FALSE).
 #| fig-width: 8
 #| fig-height: 3
-p_sms_receipt_type <- plot_sms_receipts_type(dat)
-p_sms_receipt_type
+dat |>
+    select(
+      age, arm, tim_fac, sms_time, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens, vax_first
+    ) |>
+    filter(arm != 0) |>
+    mutate(
+      sms_result = case_when(
+        !is.na(date_sms_rec) ~ 1,
+        tt_vax_cens <= sms_time ~ 2,
+        TRUE ~ 3
+      ),
+      sms_result_fac = factor(
+        sms_result,
+        levels = c(3, 2, 1),
+        labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+      )
+    ) |>
+    count(age, tim_fac, vax_first, sms_result_fac) |>
+    mutate(p = n / sum(n), .by = c(age, tim_fac, vax_first)) |>
+    ggplot(aes(fct_inorder(paste0(age, "m")), p)) +
+    facet_grid(vax_first~tim_fac) +
+    geom_col(aes(fill = sms_result_fac)) +
+    scale_fill_paletteer_d("nord::aurora") +
+    scale_y_continuous(breaks = seq(0, 1, by = 0.1)) +
+    labs(x = "Age of scheduled vaccination (months)", y = "Cumulative proportion", fill = "SMS receipt")
 ```
 
 ```{r}
-#| label: fig-sms-receipts-epoch-age
-#| fig-cap: SMS receipts by scheduled age of vaccination, SMS timing, and epoch.
+#| label: fig-sms-receipts-month-age
+#| fig-cap: SMS receipts by scheduled age of vaccination, first vaccination, and due date.
 #| fig-width: 8
 #| fig-height: 5
 dat |>
@@ -162,13 +243,13 @@ dat |>
       labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
     )
   ) |>
-  count(age, tim_fac, sms_result_fac, epoch) |>
-  mutate(p = n / sum(n), .by = c(age, tim_fac, epoch)) |>
-  ggplot(aes(epoch, p)) +
-  facet_grid(age ~ tim_fac) +
+  count(age, tim_fac, vax_first, sms_result_fac, mnth = floor_date(date_vax_due, "month")) |>
+  mutate(p = n / sum(n), .by = c(age, vax_first, mnth)) |>
+  ggplot(aes(mnth, n)) +
+  facet_grid(age ~ vax_first) +
   geom_col(aes(fill = sms_result_fac)) +
   scale_fill_paletteer_d("nord::aurora") +
-  labs(x = "Epoch of vaccination due date", y = "Cumulative proportion", fill = "SMS receipt")
+  labs(x = "Month vaccination due", y = "Cumulative proportion", fill = "SMS receipt")
 
 ```
 
@@ -199,6 +280,73 @@ dat |>
   scale_fill_paletteer_d("nord::aurora") +
   labs(x = "Clinic", y = "Cumulative proportion", fill = "SMS receipt") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+dat_all |>
+  filter(arm != 0) |>
+  filter(date_sms_due >= as.Date("2023-11-01")) |>
+  filter(is.na(date_sms_rec) & (tt_vax_cens > sms_time | is.na(tt_vax_cens))) |>
+  mutate(sms_month = floor_date(date_sms_due, unit = "month")) |>
+  summarise(
+    n = n(), .by = c(clinic_id, date_sms_due)
+  ) |>
+  ggplot(aes(date_sms_due, n)) +
+  facet_wrap(~clinic_id) +
+  geom_point()
+```
+
+## Timing of vaccinations
+
+```{r}
+#| label: tbl-vax-ontime-timin
+#| tbl-cap: On-time vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.
+tab <- table_by_age_arm_timing(dat)
+tab
+```
+
+```{r}
+dat |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot),
+    p = y / n,
+    .by = c(age, vax_first)
+  ) |>
+  arrange(age, vax_first) |>
+  pivot_wider(names_from = vax_first, values_from = c(n, y, p))
+```
+
+## Parent and vaccinations
+
+For any selected parent, what proportion of corresponding vaccinations are received on time? We know that if a 2-month vaccination is missed, then the child will drop out of the SmartVax system. It seems natural to expect that, for those who do not drop out of the system, it is more likely that subsequent vaccinations are received.
+
+```{r}
+#| label: fig-parent-counts
+#| fig-cap: |
+#|    Number of due vaccinations which are received, stratified by the total number of due vaccinations in the system.
+#|    For example for parents with only one vaccination in the system, only 0 or 1 may be received.
+parent_counts <- dat |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot),
+    p = y / n,
+    .by = parent_id
+  )
+parent_counts |>
+  count(n, y) |>
+  mutate(p = nn / sum(nn), .by = n) |>
+  ggplot(aes(y, nn)) +
+  facet_wrap( ~ n, scales = "free_y") +
+  geom_col()
+```
+
+```{r}
+parent_counts |>
+  count(n, p) |>
+  ggplot(aes(p, nn)) +
+  facet_wrap( ~ n, scales = "free_y") +
+  geom_col()
 ```
 
 # Model
@@ -256,11 +404,30 @@ mcmc_trace(fit$draws("gamma_clinic"))
 
 ## Parameter Summaries
 
-The treatment effects look much lower when all vaccination occasions are considered.
+Generally, the treatment effects look lower when all vaccination occasions are considered.
 This may be partly due to dilution of effect given increase in missed SMS receipts amongst all vaccination occasions. 
 There seems to be a much stronger trend (epoch) here compared to first/index vaccinations only.
 
 The only arm which still appears adequately effective compared to control is the -14 day, negative framing. But there is still only weak differences between the arms themselves.
+
+```{r}
+#| label: tbl-posterior-odds-trt-all
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tab_trt <- table_posterior_trt(drws)
+tab_trt_out <- tab_trt |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{Posterior summary of treatment odds ratio by SMS timing and framing.}\\)",
+    r"(\\label{tbl-posterior-odds-trt-all})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab_trt_out, file = file.path(out_tabs, "posterior-odds-trt-all.tex"))
+tab_trt
+```
 
 ```{r}
 #| label: posterior-odds-summary-figures

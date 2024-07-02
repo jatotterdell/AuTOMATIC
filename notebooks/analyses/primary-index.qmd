@@ -66,20 +66,6 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 #| code-summary: Load data
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
-
-arm_labels <- get_intervention_map() |>
-  mutate(
-    sms_time = case_when(
-      timing == 1 ~ -14,
-      timing == 2 ~ 0,
-      timing == 3 ~ 7
-    ),
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
-  )
-
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 dat <- dat_all |>
   filter(vax_index) |>
@@ -158,6 +144,8 @@ epoch_label_cc <- dat_cc |>
 ```{r}
 #| label: fig-enrolments
 #| fig-cap: Date when vaccination is due for index vaccination occasions.
+#| fig-width: 5
+#| fig-height: 3
 p_enrol <- plot_enrolments_total(dat)
 ggsave(
   file.path(out_figs, "enrolment-total-index.pdf"),
@@ -225,6 +213,7 @@ p_allocations
 ```{r}
 #| label: fig-sms-receipt
 #| fig-cap: Proportion of scheduled SMS messages with a record of receipt.
+#| fig-height: 3
 p_sms_receipt <- plot_sms_receipts(dat |> filter(arm != 0))
 ggsave(
   file.path(out_figs, "sms-receipts-index.pdf"),

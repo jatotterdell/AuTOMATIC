@@ -52,7 +52,6 @@ theme_set(
     )
 )
 
-
 # Functions ----
 source(file.path("R", "middleware", "functions.R"))
 source(file.path("R", "middleware", "trial_params.R"))
@@ -65,20 +64,6 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 #| code-summary: Load data
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
-
-arm_labels <- get_intervention_map() |>
-  mutate(
-    sms_time = case_when(
-      timing == 1 ~ -14,
-      timing == 2 ~ 0,
-      timing == 3 ~ 7
-    ),
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
-  )
-
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat <- dat_all |>

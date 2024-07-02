@@ -1,17 +1,60 @@
 ---
 title: AuTOMATIC Analyses and Results
+engine: knitr
 ---
 
 This website is used to document notes, results, and outputs relating to the analysis of the AuTOMATIC trial data.
 This site can be used as a reference with more detailed information than what may be provided in the summary report or manuscripts.
 
+
+# Report
+
+A draft report is available below. This report includes only the most relevant collection of outputs. Additional details are available on this site.
+
+
+```{css echo=FALSE}
+.embed-container {
+    position: relative;
+    padding-bottom: 129%;
+    height: 0;
+    overflow: hidden;
+    max-width: 100%;
+}
+
+.embed-container iframe,
+.embed-container object,
+.embed-container embed {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+```
+
+```{=html}
+<p class="text-center">
+  <a class="btn btn-primary btn-lg cv-download" href="reports/automatic-results.pdf" target="_blank">
+    <i class="fa-solid fa-file-arrow-down"></i>&ensp;Download current report
+  </a>
+</p>
+
+<div class="embed-container">
+  <iframe src="reports/automatic-results.pdf" style="border: 0.5px"></iframe>
+</div>
+```
+
+# Outcomes
+
 ## Primary outcome
 
-The primary outcome is *on-time vaccination* which is defined to be vaccination occasions which occur within 28 days of the scheduled due date. Due to limitations in the data, we allow for early vaccinations (e.g. a vaccination occuring 21 days before the due date is "on-time" just as much as one occuring 21 days after the due date). Any vaccination which is not received within 28 days of the due date is taken to be *not on-time*. Therefore, there is no missing data for this outcome.
+The primary outcome is *on-time vaccination* which is defined to be vaccination occasions which occur within 28 days of the scheduled due date. Due to limitations in the data, we allow for early vaccinations (e.g. a vaccination occuring 21 days before the due date is "on-time" just as much as one occuring 21 days after the due date). Any vaccination which is not received within 28 days of the due date is taken to be *not on-time*. Therefore, there is no missing data for this outcome, although, as noted elsewhere, we cannot know if the "not on-time" vaccinations were actually late, never received, or received but just not recorded due to the vaccination occuring at an alternative service.
 
 ## Secondary outcome
 
-The secondary oucome is *time-to-vaccination*, which is defined to be the day of vaccination relative to the schedueld due date, administratively censored at 28 days after the due date.
+The secondary oucome is *time-to-vaccination*, which is defined to be the day of vaccination relative to the schedueld due date, administratively censored at 28 days after the due date. The same considerations apply as for the primary outcome.
+
+# Analysis sets
 
 ## First vaccination
 
@@ -24,3 +67,11 @@ The *index vaccination* is defined to be the first vaccination for which the par
 ## All vaccinations
 
 This is taken to mean *all vaccination* occasions recorded in the system, irrespective of eligibility for SMS messages. Each parent may have multiple children each of which may have multiple schedueld vaccination occasions.
+
+## All eligible vaccinations
+
+This is taken to mean *all vaccination* occasions recorded in the system which could have been eligile for all possible SMS messages. It excludes occasions where vaccination occured more than 14 days before the scheduled due date. Each parent may have multiple children each of which may have multiple schedueld vaccination occasions.
+
+## Excluding 2-month
+
+Vaccinations scheduled at 2-months of age in SmartVax tend to be provided at 6 weeks of age. This means that most vaccinations which will be received at the site, tend to have already been received prior to the due date meaning there is limited scope for the SMS messages to have any effect on vaccinations scheduled at this age. Exploratory analyses may exclude 2-month vaccinations.

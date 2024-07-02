@@ -55,7 +55,8 @@ arm_labels <- get_intervention_map() |>
     arm_fac = factor(arm),
     sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
     tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
+    # frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
+    frm_fac = factor(framing, labels = c("None", "Neutral", "Positive", "Negative", "Social benefit"))
   )
 
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))

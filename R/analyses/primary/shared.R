@@ -1,3 +1,19 @@
+# Arms ----
+
+# The arm numbers in SmartVax correspond to the numbering in the protocol.
+arm_labels <- get_intervention_map() |>
+  mutate(
+    sms_time = case_when(
+      timing == 1 ~ -14,
+      timing == 2 ~ 0,
+      timing == 3 ~ 7
+    ),
+    arm_fac = factor(arm),
+    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
+    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
+    frm_fac = factor(framing, labels = c("None", "Neutral", "Positive", "Negative", "Social benefit"))
+  )
+
 # Descriptive ---
 plot_enrolments_total <- function(dat) {
   e_dat <- dat |>
