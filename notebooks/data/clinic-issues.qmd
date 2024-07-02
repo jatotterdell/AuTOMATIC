@@ -19,11 +19,14 @@ SAL was a constant problem for the project. We decided to switch it off on 2024-
 
 In addition to the early switch-offs there were intermittent outages throughout the project. For the most part, we just allow for these as part of the system being used, but may investigate excluding them as well. Such instances will be listed here.
 
+When the system is out, no SMS's are sent. Vaccination receipt information should filter through to the middleware once the site comes back online, unless the outage is for a very extended period (e.g. as for SAL above).
+
+A full list of outages is available in the deviations log.
+
 Known outages:
 
-|                     |          |
-|---------------------|----------|
 | Date                | Clinic/s |
+|---------------------|----------|
 | 3/11/23 – 5/11/23   | EMT      |
 | 10/11/23 – 12/11/23 | TRT      |
 | 04/12/23 – 5/12/23  | EMT      |
