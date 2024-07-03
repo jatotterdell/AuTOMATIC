@@ -191,7 +191,7 @@ if (refit_model) {
   fit <- readRDS(file.path(out_mods, "primary-model-all-index.rds"))
 }
 
-drws <- as_draws_rvars(fit$draws())
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch", "gamma_parent")))
 drws$eta <- standat_log$Xdes %**% drws$beta_trt
 drws$lor <- drws$eta - drws$eta[1]
 drws$lor_age <- standat_log$Wdes %**% drws$beta_age

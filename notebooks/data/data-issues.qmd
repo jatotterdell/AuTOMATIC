@@ -124,6 +124,125 @@ This child was in the SmartVax system because they had received a 2-month vaccin
 
 Note also there is no record of the 18-month SMS having been sent, however it's unclear if that is because it was not sent, or if that information just has not yet filetered through to the system. E.g. note that the `current_eligible_vaccination = NA` record is not the most up to date record in this case. The information might not filter through until they become due for their 48-month vaccination. For this infant we would want all their vaccination dates to be missing. This is a pretty common occurence in the data (child had 2-month at the site but receive no further vaccines at the site).
 
+### Present 2-month vaccination date
+
+Despite the above, there is not *always* an alignment issue. For example
+
+```{r}
+raw_data |> 
+  filter(child_id == "00EA35C0152985217DC735CC8C27AEF6995DC55E92EC9A4ECD0DA9E67909C246") |>
+  select(
+    redcap_dattim,
+    redcap_lastmod,
+    current_eligible_vaccination,
+    expected_date_sms_sent,
+    actual_date_sms_sent,
+    date_vaccine_due,
+    date_of_vaccination_administration
+  ) |>
+  arrange(redcap_lastmod)
+```
+
+Here, if I apply the lead logic, I will decide that there was no 2-month vaccination, which is incorrect.
+So I also need to check for the above scenario.
+
+I count at least 63 such cases...
+
+```{r}
+raw_data |> 
+  filter(
+    current_eligible_vaccination == 2, 
+    between(date_of_vaccination_administration, date_vaccine_due, date_vaccine_due + 42)
+   ) |>
+  select(
+    redcap_dattim,
+    redcap_lastmod,
+    child_id,
+    clinic_id,
+    current_eligible_vaccination,
+    expected_date_sms_sent,
+    actual_date_sms_sent,
+    date_vaccine_due,
+    date_of_vaccination_administration
+  ) |>
+  arrange(redcap_lastmod) |>
+  print(n = Inf)
+```
+
+Another example which is particularly confusing...
+
+```{r}
+raw_data |> 
+  filter(child_id == "2A6006DC2795641B16B3C790D7DD29B5C48E9FCB99C6C334085676C27650C730") |>
+  select(
+    redcap_dattim,
+    redcap_lastmod,
+    current_eligible_vaccination,
+    expected_date_sms_sent,
+    actual_date_sms_sent,
+    date_vaccine_due,
+    date_of_vaccination_administration
+  ) |>
+  arrange(current_eligible_vaccination)
+```
+
+Presumably the 2024-03-27 vaccination was the 2-month and the 2024-04-19 was the 4-month. How to process cases such as this where the vaccine receipt hasn't filtered through as it has for most cases (as previous section)?
+
+### Inapplicable present 2-month vaccination date
+
+There are also cases where a vaccination record exists *before* the 2-month was due...
+
+```{r}
+raw_data |> 
+  filter(current_eligible_vaccination == 2, date_of_vaccination_administration < date_vaccine_due) |>
+  select(
+    redcap_dattim,
+    redcap_lastmod,
+    child_id,
+    clinic_id,
+    current_eligible_vaccination,
+    expected_date_sms_sent,
+    actual_date_sms_sent,
+    date_vaccine_due,
+    date_of_vaccination_administration
+  ) |>
+  arrange(redcap_lastmod)
+```
+
+For example...
+
+```{r}
+raw_data |> 
+  filter(child_id == "B6AB0F8A6B63B670E3D3039B7D59B65E1E9CA962D95AA4ECD500A94CF1D84A75") |>
+  select(
+    redcap_dattim,
+    redcap_lastmod,
+    current_eligible_vaccination,
+    expected_date_sms_sent,
+    actual_date_sms_sent,
+    date_vaccine_due,
+    date_of_vaccination_administration
+  ) |>
+  arrange(redcap_lastmod)
+```
+
+So processing to allow for vaccination receipt dates on the same line need to be handled carefully.
+
+```{r}
+raw_data |> 
+  filter(child_id == "0B59D3C07F924B5B12647C5BB81D3FB0AAEE249029BC4D4405C77B556229F7C8") |>
+  select(
+    redcap_dattim,
+    redcap_lastmod,
+    current_eligible_vaccination,
+    expected_date_sms_sent,
+    actual_date_sms_sent,
+    date_vaccine_due,
+    date_of_vaccination_administration
+  ) |>
+  arrange(redcap_lastmod)
+```
+
 ### Missing records
 
 Another common occurence is interim missingness of due vaccinations...

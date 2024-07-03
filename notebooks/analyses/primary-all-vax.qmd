@@ -68,6 +68,7 @@ dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat <- dat_all |>
+  filter(parent_id != "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |>
   arrange(date_vax_due) |>
   mutate(
     id = seq_len(n()),
@@ -115,7 +116,7 @@ epoch_label <- dat |>
 It looks like there may an issue with one of the parent ID's at the MMH site. The following parent who is associated with 10 child ID's with due dates all around the same time. I assume that this may have been a system issue.
 
 ```{r}
-dat |> 
+dat_all |> 
   filter(parent_id == "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |> 
   select(parent_id, child_id, age, date_vax_due, date_vax_rec) |>
   arrange(date_vax_due) |> 
@@ -366,11 +367,26 @@ if (refit_model) {
     refresh = 10
   )
   fit$save_object(file.path(out_mods, "primary-model-all.rds"))
+
+  standat_log_diff <- standat_log
+  standat_log_diff$sd_trt <- rep(2.5, length(standat_log_diff$sd_trt))
+  fit <- stanmod$sample(
+    data = standat_log_diff,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 500,
+    adapt_delta = 0.97,
+    refresh = 10
+  )
+  fit$save_object(file.path(out_mods, "primary-model-all-diffuse.rds"))
 } else {
   fit <- readRDS(file.path(out_mods, "primary-model-all.rds"))
+  fit_diff <- readRDS(file.path(out_mods, "primary-model-all-diffuse.rds"))
 }
 
-drws <- as_draws_rvars(fit$draws())
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch", "gamma_parent")))
 drws$eta <- standat_log$Xdes %**% drws$beta_trt
 drws$lor <- drws$eta - drws$eta[1]
 drws$lor_age <- standat_log$Wdes %**% drws$beta_age
@@ -378,6 +394,10 @@ drws$lor_age <- drws$lor_age - drws$lor_age[4]
 drws$beta_trt_c <- get_design()$Q %**% drws$beta_trt
 drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
 drws_sub <- resample_draws(drws, ndraws = 500)
+
+drws_diff <- as_draws_rvars(fit$draws(c("beta_trt")))
+drws_diff$eta <- standat_log$Xdes %**% drws_diff$beta_trt
+drws_diff$lor <- drws_diff$eta - drws_diff$eta[1]
 ```
 
 ::: {.callout-note collapse="true"}
@@ -546,6 +566,61 @@ p_or_2
 p_params
 ```
 
+## Standardised comparison
+
+```{r}
+#| label: fig-posterior-summary-standardised-vaccination
+#| fig-cap: Standardised probability of on-time vaccination by arm.
+#| fig-width: 6
+#| fig-height: 3
+cf_prediction <- function(drws, arm) {
+  eta <- with(drws, {
+    drop(
+      standat_log$Xdes[rep(arm, standat_log$N), ] %**% beta_trt +
+        standat_log$Wdes[standat_log$age, ] %**% beta_age +
+        gamma_clinic[standat_log$clinic] + gamma_epoch[standat_log$epoch] + gamma_parent[standat_log$parent]
+    )
+  })
+  p <- rfun(plogis)(eta)
+  yppc <- rfun(rbinom)(nrow(dat_log), 1, p)
+  return(p)
+}
+
+res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
+names(res) <- paste0("arm_", arm_labels$arm)
+res <- as_tibble(res)
+dat_log_cf <- bind_cols(dat_log, res)
+
+d_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_mean(.x)), .by = age) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  left_join(age_label, by = c("age" = "agegrp"))
+p_cf <- d_cf |>
+  ggplot(aes(xdist = cf, y = frm_fac)) +
+  ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval(point_size = 1.5) +
+  labs(
+    x = "Standardised (to sample) proportion vaccinated on-time",
+    y = "SMS message timing/framing"
+  ) +
+  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-age-all.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+
+p_cf
+```
+
 ## Posterior Predictive
 
 ```{r}
@@ -613,59 +688,33 @@ ggsave(
 g
 ```
 
-## Standardised comparison
+## Diffuse Prior
 
 ```{r}
-#| label: fig-posterior-summary-standardised-vaccination
-#| fig-cap: Standardised probability of on-time vaccination by arm.
-#| fig-width: 6
-#| fig-height: 3
-cf_prediction <- function(drws, arm) {
-  eta <- with(drws, {
-    drop(
-      standat_log$Xdes[rep(arm, standat_log$N), ] %**% beta_trt +
-        standat_log$Wdes[standat_log$age, ] %**% beta_age +
-        gamma_clinic[standat_log$clinic] + gamma_epoch[standat_log$epoch] + gamma_parent[standat_log$parent]
-    )
-  })
-  p <- rfun(plogis)(eta)
-  yppc <- rfun(rbinom)(nrow(dat_log), 1, p)
-  return(p)
-}
+#| label: tbl-posterior-odds-trt-all-diff
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tab_trt <- table_posterior_trt(drws_diff)
+tab_trt
+```
 
-res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
-names(res) <- paste0("arm_", arm_labels$arm)
-res <- as_tibble(res)
-dat_log_cf <- bind_cols(dat_log, res)
-
-d_cf <- dat_log_cf |>
-  summarise(across(starts_with("arm_"), ~ rvar_mean(.x)), .by = age) |>
-  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
-  mutate(arm = as.numeric(arm)) |>
-  left_join(arm_labels, by = "arm") |>
-  left_join(age_label, by = c("age" = "agegrp"))
-p_cf <- d_cf |>
-  ggplot(aes(xdist = cf, y = frm_fac)) +
-  ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval(point_size = 1.5) +
-  labs(
-    x = "Standardised (to sample) proportion vaccinated on-time",
-    y = "SMS message timing/framing"
-  ) +
-  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
+```{r}
+#| label: fig-posterior-odds-summaries-arm
+#| fig-cap: Posterior odds summaries for arm terms under more diffuse prior.
+p_arm <- bind_cols(
+  arm_labels,
+  as_tibble(drws_diff["lor"])
+) |>
+  ggplot(aes(xdist = exp(lor), y = frm_fac)) +
+  facet_grid(tim_fac ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
   scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 0.91, 1, 1.1, 1.25, 1.5, 2)) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-
-ggsave(
-  file.path(out_figs, "vax-ontime-cf-age-all.pdf"),
-  p_cf,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
-
-p_cf
+p_arm
 ```
 
 # Session {.appendix}

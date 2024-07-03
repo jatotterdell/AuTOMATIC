@@ -39,6 +39,7 @@ raw_data <- qs::qread(
     expected_date_sms_sent = as_date(expected_date_sms_sent),
     actual_date_sms_sent = as_date(actual_date_sms_sent)
   ) |>
+  # Filter out vaccinations due before trial actually started
   filter(between(date_vaccine_due, as.Date("2021-02-04"), as.Date("2024-03-25")) | is.na(date_vaccine_due))
 
 
@@ -131,7 +132,31 @@ dat <- raw_data |>
       TRUE ~ lead(actual_date_sms_sent)
     )),
     .by = c(child_id)
-  ) |>
+  )
+
+# In some cases, the vaccination receipt is actually in the right place for 2 month occasions
+# In these cases, I fill in the missing vaccine receipt so long as it is within 28 days
+# See:
+# dat |>
+#   filter(
+#     age == 2,
+#     !is.na(date_of_vaccination_administration)
+#   ) |>
+#   select(child_id, age, date_vaccine_due, date_of_vaccination_administration, date_vax_due, date_vax_rec)
+
+dat <- dat |>
+  mutate(
+    date_vax_rec = if_else(
+      age == 2 &
+        !is.na(date_of_vaccination_administration) &
+        is.na(date_vax_rec) &
+        between(date_of_vaccination_administration, date_vaccine_due - 28, date_vaccine_due + 28),
+      date_of_vaccination_administration,
+      date_vax_rec
+    )
+  )
+
+dat <- dat |>
   mutate(
     tt_vax = interval(date_vax_due, date_vax_rec) %/% days(1),
     tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1),
@@ -169,6 +194,7 @@ dat <- raw_data |>
     )
   ) |>
   arrange(child_id, date_vax_due)
+
 
 
 qs::qsave(dat, file = file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
