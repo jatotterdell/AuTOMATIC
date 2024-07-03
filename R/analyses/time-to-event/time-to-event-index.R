@@ -1,9 +1,9 @@
-# Setup ----
 library(tidyverse)
 library(HRW)
 library(qs)
 library(cmdstanr)
 library(posterior)
+library(bayesplot)
 library(mgcv)
 library(HDInterval)
 library(matrixStats)
@@ -13,9 +13,9 @@ library(ggdist)
 library(gt)
 library(patchwork)
 
-options(mc.cores = 4)
+options(mc.cores = 12)
 readRenviron(".env")
-refit_model <- FALSE
+refit_model <- TRUE
 
 out_figs <- file.path("out", "time-to-event", "figures")
 out_tabs <- file.path("out", "time-to-event", "tables")
@@ -38,7 +38,6 @@ theme_set(
     )
 )
 
-
 # Functions ----
 source(file.path("R", "middleware", "functions.R"))
 source(file.path("R", "middleware", "trial_params.R"))
@@ -47,20 +46,6 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
-
-arm_labels <- get_intervention_map() |>
-  mutate(
-    sms_time = case_when(
-      timing == 1 ~ -14,
-      timing == 2 ~ 0,
-      timing == 3 ~ 7
-    ),
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
-  )
-
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat <- dat_all |>
@@ -150,26 +135,6 @@ epoch_label_cc <- dat_cc |>
   summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
-
-
-
-# Models ----
-# dat_tte_cc_2 <- dat_tte_cc |>
-#   mutate(age = factor(age))
-# pr <- prior(normal(0, 1), class = "b")
-# fit <- brm(
-#   y | trials(n) ~ s(time, k = 5, by = age),
-#   data = dat_tte_cc_2,
-#   family = binomial(),
-#   prior = pr,
-#   backend = "cmdstanr",
-#   warmup = 200,
-#   iter = 400,
-#   chains = 1,
-#   refresh = 10
-# )
-# conditional_smooths(fit, smooths = "stime:factorage1_1")
-
 
 make_model_3_data <- function(dat, tt_seq, k) {
   tt <- abs(min(tte_seq)) + 1
@@ -289,344 +254,3 @@ if (refit_model) {
   fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"))
   fit_cc <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-cc.rds"))
 }
-
-drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
-drws$eta <- drop(get_design()$X[, -1] %**% drws$beta_trt)
-sub_drws <- resample_draws(drws, ndraws = 100)
-
-drws_cc <- as_draws_rvars(fit_cc$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
-drws_cc$eta <- drop(get_design()$X[, -1] %**% drws_cc$beta_trt)
-sub_drws_cc <- resample_draws(drws_cc, ndraws = 100)
-
-
-plot_age_hazard <- function(drws, dd) {
-  drws_surv <- lapply(1:6, function(i) {
-    tibble(
-      time = tte_seq,
-      `log-hazard` = drop(dd$Wdes[[i]] %**% drws$beta_age + dd$Zdes[[i]] %**% drws$beta_time),
-      Hazard = rfun(plogis)(`log-hazard`),
-      Unvaccinated = rfun(cumprod)(1 - Hazard),
-      Vaccinated = 1 - Unvaccinated
-    )
-  }) |>
-    bind_rows(.id = "age")
-  drws_surv <- drws_surv |>
-    pivot_longer(`log-hazard`:Vaccinated, names_to = "measure", values_to = "posterior") |>
-    mutate(
-      measure = fct_inorder(measure),
-      mean = mean(posterior),
-      median = median(posterior),
-      lo = quantile(posterior, probs = 0.025)[1, ],
-      hi = quantile(posterior, probs = 0.975)[1, ]
-    )
-  age_lab <- paste0(c(2, 4, 6, 12, 18, 48), "m")
-  p_age <- ggplot(drws_surv, aes(time, group = age, fill = age, colour = age)) +
-    facet_wrap(~measure, scales = "free_y") +
-    geom_line(aes(y = median)) +
-    geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.25, colour = NA) +
-    labs(
-      x = "Days (relative to due date)",
-      y = "Median (95% ETI)",
-      colour = "Age group", fill = "Age group"
-    ) +
-    scale_x_continuous(breaks = seq(-28, 28, 14)) +
-    scale_fill_viridis_d(labels = age_lab) +
-    scale_color_viridis_d(labels = age_lab) +
-    theme(
-      strip.background = element_blank(),
-      strip.placement = "outside"
-    )
-  return(p_age)
-}
-
-
-plot_arm_odds <- function(drws) {
-  p_arm <- bind_cols(
-    arm_labels,
-    tibble(lor = drws$eta)
-  ) |>
-    ggplot(aes(xdist = exp(lor), y = frm_fac)) +
-    facet_grid(tim_fac ~ ., scales = "free_y", space = "free_y", switch = "y") +
-    stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
-    geom_vline(xintercept = 1, linetype = 2) +
-    labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
-    scale_y_discrete(limits = rev) +
-    scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 0.91, 1, 1.1, 1.25, 1.5, 2)) +
-    theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-  return(p_arm)
-}
-
-plot_epoch_clinic_odds <- function(drws, epoch_labels, clinic_labels) {
-  p_epoch <- bind_cols(
-    epoch_labels,
-    as_tibble(drws["gamma_epoch"])
-  ) |>
-    ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
-    stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
-    geom_vline(xintercept = 1, linetype = 2) +
-    labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
-    scale_y_discrete(limits = rev) +
-    scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2, 4))
-
-  p_clinic <- bind_cols(
-    clinic_labels,
-    as_tibble(drws["gamma_clinic"])
-  ) |>
-    ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
-    stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
-    geom_vline(xintercept = 1, linetype = 2) +
-    labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
-    scale_y_discrete(limits = rev) +
-    scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
-
-  p_or_2 <- p_epoch | p_clinic
-  return(p_or_2)
-}
-
-p_age <- plot_age_hazard(drws, dd)
-p_arm <- plot_arm_odds(drws)
-p_epoch_clinic <- plot_epoch_clinic_odds(drws, epoch_label, clinic_label)
-
-ggsave(
-  file.path(out_figs, "vax-tte-odds-age-index.pdf"),
-  p_age,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
-ggsave(
-  file.path(out_figs, "vax-tte-odds-arm-index.pdf"),
-  p_arm,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 4
-)
-ggsave(
-  file.path(out_figs, "vax-tte-odds-epoch-clinic-index.pdf"),
-  p_epoch_clinic,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
-
-p_age_cc <- plot_age_hazard(drws_cc, dd_cc)
-p_arm_cc <- plot_arm_odds(drws_cc)
-p_epoch_clinic_cc <- plot_epoch_clinic_odds(drws_cc, epoch_label_cc, clinic_label_cc)
-
-ggsave(
-  file.path(out_figs, "vax-tte-odds-age-index-cc.pdf"),
-  p_age_cc,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
-ggsave(
-  file.path(out_figs, "vax-tte-odds-arm-index-cc.pdf"),
-  p_arm_cc,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 4
-)
-ggsave(
-  file.path(out_figs, "vax-tte-odds-epoch-clinic-index-cc.pdf"),
-  p_epoch_clinic_cc,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
-
-
-# Posterior predictive checks ----
-
-
-loghaz <- dd$X %**% sub_drws$beta_trt +
-  dd$W %**% sub_drws$beta_age +
-  dd$Z %**% sub_drws$beta_time +
-  sub_drws$gamma_epoch[dd$epoch] +
-  sub_drws$gamma_clinic[dd$clinic]
-dat_grid <- dat_tte |>
-  mutate(
-    loghaz = drop(loghaz),
-    Hazard = rfun(plogis)(loghaz)
-  ) |>
-  mutate(
-    Unvaccinated = rfun(cumprod)(1 - Hazard),
-    Vaccinated = 1 - Unvaccinated,
-    .by = c(arm, age, control, framing, timing, clinic, epoch)
-  )
-p <- dat_grid |>
-  summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(Vaccinated),
-    .by = c(age, time)
-  ) |>
-  mutate(
-    cp = cumsum(y) / max(n), .by = c(age)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(. ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-index.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 2.5,
-  width = 6.5
-)
-
-p <- dat_grid |>
-  summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(Vaccinated),
-    .by = c(age, timing, time)
-  ) |>
-  mutate(
-    cp = cumsum(y) / max(n),
-    .by = c(age, timing)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m")),
-    timing = factor(timing, labels = c("None", "-14", "0", "7"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(timing ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-timing-index.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6.5
-)
-
-
-
-# Posterior predictive checks - cc ---
-
-loghaz <- dd_cc$X %**% sub_drws_cc$beta_trt +
-  dd_cc$W %**% sub_drws_cc$beta_age +
-  dd_cc$Z %**% sub_drws_cc$beta_time +
-  sub_drws_cc$gamma_epoch[dd_cc$epoch] +
-  sub_drws_cc$gamma_clinic[dd_cc$clinic]
-dat_grid <- dat_tte_cc |>
-  mutate(
-    v = drop(loghaz),
-    v = rfun(plogis)(v)
-  ) |>
-  mutate(
-    v = rfun(cumprod)(1 - v),
-    v = 1 - v,
-    .by = c(arm, age, control, framing, timing, clinic, epoch)
-  )
-p <- dat_grid |>
-  summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(v),
-    .by = c(age, time)
-  ) |>
-  mutate(
-    cp = cumsum(y) / max(n), .by = c(age)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(. ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-index-cc.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 2.5,
-  width = 6.5
-)
-
-
-p <- dat_grid |>
-  summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(v),
-    .by = c(age, timing, time)
-  ) |>
-  mutate(
-    cp = cumsum(y) / max(n),
-    .by = c(age, timing)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m")),
-    timing = factor(timing, labels = c("None", "-14", "0", "7"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(timing ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-timing-index-cc.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6.5
-)
-
-
-p <- dat_grid |>
-  summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(v),
-    .by = c(age, arm, time)
-  ) |>
-  mutate(
-    cp = cumsum(y) / max(n),
-    .by = c(age, arm)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(arm ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-arm-index-cc.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6.5
-)
