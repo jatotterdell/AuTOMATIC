@@ -3,15 +3,7 @@ library(HRW)
 library(qs)
 library(cmdstanr)
 library(posterior)
-library(bayesplot)
 library(mgcv)
-library(HDInterval)
-library(matrixStats)
-
-library(paletteer)
-library(ggdist)
-library(gt)
-library(patchwork)
 
 options(mc.cores = 12)
 readRenviron(".env")
@@ -26,17 +18,6 @@ if (!dir.exists(out_figs)) dir.create(out_figs)
 if (!dir.exists(out_tabs)) dir.create(out_tabs)
 if (!dir.exists(out_mods)) dir.create(out_mods)
 
-theme_set(
-  theme_bw(
-    base_size = 9,
-    base_family = "Libertinus Serif"
-  ) +
-    theme(
-      panel.grid.minor = element_blank(),
-      panel.grid.major = element_line(linewidth = 0.25),
-      strip.background = element_rect(fill = "white")
-    )
-)
 
 # Functions ----
 source(file.path("R", "middleware", "functions.R"))
@@ -136,6 +117,8 @@ epoch_label_cc <- dat_cc |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 
+
+# Model ----
 make_model_3_data <- function(dat, tt_seq, k) {
   tt <- abs(min(tte_seq)) + 1
   timings <- get_intervention_map()$timing
