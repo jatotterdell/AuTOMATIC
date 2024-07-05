@@ -153,10 +153,13 @@ epoch_label_cc <- dat_cc |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 ```
 
+This document reports on results from the discrete-time logistic hazard model for time-to-vaccination for index vaccination occasions. In the time-to-vaccination model, SMS messages are treated as time-varying interventions. All participants contribute to the baseline hazard of no SMS until the day on which their SMS is scheduled to be sent (irrespective of whether there was a record of it's receipt).
 
 # Descriptive
 
 ## Empirical estimates
+
+Empirical estimates of hazard and vaccination status over time by age are reported in the following figures. The assigned interventions can be taken as fixed (distinct groups at outset) or time-varying (no SMS group until SMS send date). The following figures report both, the latter being more in line with the intervention.
 
 ```{r}
 #| label: fig-empirical-hazard-age
@@ -348,6 +351,227 @@ ggsave(
 p_age
 ```
 
+
+```{r}
+#| label: fig-empirical-hazard-age-timing-tv
+#| code-summary: Age/time-varying-timing-specific hazard
+#| fig-cap: |
+#|    Empirical estimates of hazard and survival by age of vaccination and assigned SMS timing.
+#|    Here, the SMS messages are taken to be time-varying.
+#|    That is, all infants contribute to the no SMS hazard until they day the SMS is schedueld to be received,
+#|    after which, they contribute to the timing-specific hazard.
+lifetable_arm_age <- dat_tte |>
+  left_join(arm_labels |> select(arm, sms_time, tim_fac, frm_fac), by = "arm") |>
+  mutate(
+    tim_fac = factor(case_when(
+      arm == 0 ~ tim_fac,
+      time < sms_time ~ "None",
+      TRUE ~ tim_fac
+    ), levels = c("None", "-14 days", "0 days", "7 days"))
+  ) |>
+  group_by(age, tim_fac, time) |>
+  summarise(n = sum(n), y = sum(y), .groups = "drop")
+
+lifetable_arm_age_0 <- lifetable_arm_age |>
+  filter(tim_fac == "None") |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+lifetable_arm_age_1 <- lifetable_arm_age |>
+  filter(time < -14) |>
+  bind_rows(
+    lifetable_arm_age |> filter(tim_fac == "-14 days")
+  ) |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  filter(time >= -14) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+lifetable_arm_age_2 <- lifetable_arm_age |>
+  filter(time < 0, tim_fac == "None") |>
+  bind_rows(
+    lifetable_arm_age |> filter(tim_fac == "0 days")
+  ) |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  filter(time >= 0) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+lifetable_arm_age_3 <- lifetable_arm_age |>
+  filter(time < 7, tim_fac == "None") |>
+  bind_rows(
+    lifetable_arm_age |> filter(tim_fac == "7 days")
+  ) |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  filter(time >= 7) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+cols <- paletteer_d("nord::aurora", n = 3)
+lifetable_arm_age_0 |>
+  bind_rows(lifetable_arm_age_1) |>
+  bind_rows(lifetable_arm_age_2) |>
+  bind_rows(lifetable_arm_age_3) |>
+  ggplot(aes(time, value)) +
+  facet_grid(name ~ age_lab, scales = "free_y") +
+  geom_step(aes(colour = tim_fac)) +
+  geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
+  labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated", colour = "SMS timing") +
+  scale_x_continuous(breaks = seq(-28, 28, 7)) +
+  scale_colour_manual(values = c("black", cols)) +
+  theme(
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    legend.position = "bottom"
+  )
+```
+
+
+```{r}
+#| label: fig-empirical-hazard-age-timing-tv-cc
+#| fig-cap: |
+#|    Empirical estimates of hazard and survival by age of vaccination and assigned SMS timing.
+#|    Here, the SMS messages are taken to be time-varying.
+#|    That is, all infants contribute to the no SMS hazard until they day the SMS is schedueld to be received,
+#|    after which, they contribute to the timing-specific hazard.
+lifetable_arm_age <- dat_tte_cc |>
+  left_join(arm_labels |> select(arm, sms_time, tim_fac, frm_fac), by = "arm") |>
+  mutate(
+    tim_fac = factor(case_when(
+      arm == 0 ~ tim_fac,
+      time < sms_time ~ "None",
+      TRUE ~ tim_fac
+    ), levels = c("None", "-14 days", "0 days", "7 days"))
+  ) |>
+  group_by(age, tim_fac, time) |>
+  summarise(n = sum(n), y = sum(y), .groups = "drop")
+
+lifetable_arm_age_0 <- lifetable_arm_age |>
+  filter(tim_fac == "None") |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+lifetable_arm_age_1 <- lifetable_arm_age |>
+  filter(time < -14) |>
+  bind_rows(
+    lifetable_arm_age |> filter(tim_fac == "-14 days")
+  ) |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  filter(time >= -14) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+lifetable_arm_age_2 <- lifetable_arm_age |>
+  filter(time < 0, tim_fac == "None") |>
+  bind_rows(
+    lifetable_arm_age |> filter(tim_fac == "0 days")
+  ) |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  filter(time >= 0) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+lifetable_arm_age_3 <- lifetable_arm_age |>
+  filter(time < 7, tim_fac == "None") |>
+  bind_rows(
+    lifetable_arm_age |> filter(tim_fac == "7 days")
+  ) |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  filter(time >= 7) |>
+  pivot_longer(Hazard:Probability) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+
+
+cols <- paletteer_d("nord::aurora", n = 3)
+lifetable_arm_age_0 |>
+  bind_rows(lifetable_arm_age_1) |>
+  bind_rows(lifetable_arm_age_2) |>
+  bind_rows(lifetable_arm_age_3) |>
+  ggplot(aes(time, value)) +
+  facet_grid(name ~ age_lab, scales = "free_y") +
+  geom_step(aes(colour = tim_fac)) +
+  geom_vline(
+    data = timings |> mutate(tim_fac = fct_inorder(Timing)),
+    aes(xintercept = day, colour = tim_fac),
+    linetype = 2
+  ) +
+  labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated", colour = "SMS timing") +
+  scale_x_continuous(breaks = seq(-28, 28, 7)) +
+  scale_colour_manual(values = c("black", cols)) +
+  theme(
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    legend.position = "bottom"
+  )
+```
+
+
 # Model Results
 
 ```{r}
@@ -479,16 +703,39 @@ if (refit_model) {
 
 drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
 drws$eta <- drop(get_design()$X[, -1] %**% drws$beta_trt)
-sub_drws <- resample_draws(drws, ndraws = 100)
+sub_drws <- resample_draws(drws, ndraws = 200)
 
 drws_cc <- as_draws_rvars(fit_cc$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
 drws_cc$eta <- drop(get_design()$X[, -1] %**% drws_cc$beta_trt)
-sub_drws_cc <- resample_draws(drws_cc, ndraws = 100)
+sub_drws_cc <- resample_draws(drws_cc, ndraws = 200)
 ```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary
+fit$diagnostic_summary()
+fit_cc$diagnostic_summary()
+```
+
+```{r}
+#| label: model-trace-figures
+mcmc_trace(drws["beta_trt"])
+mcmc_trace(drws["beta_age"])
+mcmc_trace(drws["beta_time"])
+mcmc_trace(drws["gamma_epoch"])
+mcmc_trace(drws["gamma_clinic"])
+```
+
+:::
 
 ## Parameter summaries
 
 ### All index vaccinations
+
+The posterior basline hazard and associated functions are displayed in @fig-hazard-age-index. The SMS specific conditional odds ratios are displayed in @fig-odds-arm-index. Epoch and clinic conditional odds ratios are displayed in @fig-odds-epoch-clinic-index.
 
 ```{r}
 #| label: parameter-summaries
@@ -536,7 +783,6 @@ plot_age_hazard <- function(drws, dd, arm = 1) {
     )
   return(p_age)
 }
-
 
 plot_arm_odds <- function(drws) {
   p_arm <- bind_cols(
@@ -679,195 +925,271 @@ p_arm_cc
 p_epoch_clinic_cc
 ```
 
-## Posterior Predictive
+## Standardised comparisons
+
+The 7-day SMS messages tended to have higher conditional odds of vaccination, however, due to the timing of the messages, the effect on time-to-vaccination is lesser than earlier messages. Standardised comparisons of vaccination timing are reported in ...
+
+### All index vaccinations
+
+```{r}
+#| label: setup-functions
+# Get age-specific hazard data for a given arm
+get_age_hazard_data <- function(drws, dd, arm = 1) {
+  drws_surv <- lapply(1:6, function(i) {
+    tibble(
+      time = tte_seq,
+      `logistic-hazard` = drop(
+        dd$Xdes[[arm]] %**% drws$beta_trt +
+          dd$Wdes[[i]] %**% drws$beta_age +
+          dd$Zdes[[i]] %**% drws$beta_time
+      )
+    )
+  }) |>
+    bind_rows(.id = "age")
+  return(drws_surv)
+}
+
+haz_to_vax <- function(x) {
+  1 - cumprod(1 - plogis(x))
+}
+rfun_haz_to_vax <- rfun(haz_to_vax)
+
+age_haz_ref <- lapply(1:13, \(.x) get_age_hazard_data(sub_drws, dd, arm = .x))
+age_haz_ref <- bind_rows(age_haz_ref, .id = "arm") |>
+  mutate(arm = as.numeric(arm) - 1, age = as.numeric(age))
+clinic_i <- sub_drws$gamma_clinic[dat$clinic]
+epoch_i <- sub_drws$gamma_epoch[dat$epoch]
+
+```
 
 ```{r}
 #| eval: false
-
-
-loghaz <- dd$X %**% sub_drws$beta_trt +
-  dd$W %**% sub_drws$beta_age +
-  dd$Z %**% sub_drws$beta_time +
-  sub_drws$gamma_epoch[dd$epoch] +
-  sub_drws$gamma_clinic[dd$clinic]
-dat_grid <- dat_tte |>
-  mutate(
-    loghaz = drop(loghaz),
-    Hazard = rfun(plogis)(loghaz)
-  ) |>
-  mutate(
-    Unvaccinated = rfun(cumprod)(1 - Hazard),
-    Vaccinated = 1 - Unvaccinated,
-    .by = c(arm, age, control, framing, timing, clinic, epoch)
+vax_i_arm0 <- sapply(1:nrow(dat), \(i) {
+  rfun_haz_to_vax(
+    with(
+      age_haz_ref,
+      `logistic-hazard`[arm == 0 & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
+    )
   )
-p <- dat_grid |>
-  summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(Vaccinated),
-    .by = c(age, time)
-  ) |>
-  mutate(
-    cp = cumsum(y) / max(n), .by = c(age)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(. ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-index.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 2.5,
-  width = 6.5
-)
+})
 
-p <- dat_grid |>
-  summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(Vaccinated),
-    .by = c(age, timing, time)
-  ) |>
-  mutate(
-    cp = cumsum(y) / max(n),
-    .by = c(age, timing)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m")),
-    timing = factor(timing, labels = c("None", "-14", "0", "7"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(timing ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-timing-index.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6.5
-)
-
-
-
-# Posterior predictive checks - cc ---
-
-loghaz <- dd_cc$X %**% sub_drws_cc$beta_trt +
-  dd_cc$W %**% sub_drws_cc$beta_age +
-  dd_cc$Z %**% sub_drws_cc$beta_time +
-  sub_drws_cc$gamma_epoch[dd_cc$epoch] +
-  sub_drws_cc$gamma_clinic[dd_cc$clinic]
-dat_grid <- dat_tte_cc |>
-  mutate(
-    v = drop(loghaz),
-    v = rfun(plogis)(v)
-  ) |>
-  mutate(
-    v = rfun(cumprod)(1 - v),
-    v = 1 - v,
-    .by = c(arm, age, control, framing, timing, clinic, epoch)
+vax_i_arm2 <- sapply(1:nrow(dat), \(i) {
+  rfun_haz_to_vax(
+    with(
+      age_haz_ref,
+      `logistic-hazard`[arm == 2 & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
+    )
   )
-p <- dat_grid |>
+})
+
+vax_i_arm12 <- sapply(1:nrow(dat), \(i) {
+  rfun_haz_to_vax(
+    with(
+      age_haz_ref,
+      `logistic-hazard`[arm == 12 & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
+    )
+  )
+})
+
+sub_vax_i_arm0 <- do.call(rbind, lapply(vax_i_arm0, FUN = `[`, c(15, 22, 29, 43)))
+sub_vax_i_arm2 <- do.call(rbind, lapply(vax_i_arm2, FUN = `[`, c(15, 22, 29, 43)))
+sub_vax_i_arm12 <- do.call(rbind, lapply(vax_i_arm12, FUN = `[`, c(15, 22, 29, 43)))
+colnames(sub_vax_i_arm12) <-
+  colnames(sub_vax_i_arm2) <- colnames(sub_vax_i_arm0) <- paste0("pr_", c(0, 7, 14, 28))
+sub_vax_i_arm0 <- as_tibble(sub_vax_i_arm0)
+sub_vax_i_arm2 <- as_tibble(sub_vax_i_arm2)
+sub_vax_i_arm12 <- as_tibble(sub_vax_i_arm12)
+
+dat_0 <- dat |>
+  select(age) |>
+  bind_cols(sub_vax_i_arm0) |>
   summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(v),
-    .by = c(age, time)
+    across(pr_0:pr_28, rvar_mean),
+    .by = age
   ) |>
-  mutate(
-    cp = cumsum(y) / max(n), .by = c(age)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(. ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-index-cc.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 2.5,
-  width = 6.5
-)
-
-
-p <- dat_grid |>
+  pivot_longer(pr_0:pr_28, names_sep = "_", names_to = c(NA, "day")) |>
+  arrange(age, day) |>
+  mutate(arm = 0, day = as.numeric(day))
+dat_2 <- dat |>
+  select(age) |>
+  bind_cols(sub_vax_i_arm2) |>
   summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(v),
-    .by = c(age, timing, time)
+    across(pr_0:pr_28, rvar_mean),
+    .by = age
   ) |>
-  mutate(
-    cp = cumsum(y) / max(n),
-    .by = c(age, timing)
-  ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m")),
-    timing = factor(timing, labels = c("None", "-14", "0", "7"))
-  ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(timing ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-timing-index-cc.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6.5
-)
-
-
-p <- dat_grid |>
+  pivot_longer(pr_0:pr_28, names_sep = "_", names_to = c(NA, "day")) |>
+  arrange(age, day) |>
+  mutate(arm = 2, day = as.numeric(day))
+dat_12 <- dat |>
+  select(age) |>
+  bind_cols(sub_vax_i_arm12) |>
   summarise(
-    n = sum(n),
-    y = sum(y),
-    v = rvar_mean(v),
-    .by = c(age, arm, time)
+    across(pr_0:pr_28, rvar_mean),
+    .by = age
   ) |>
+  pivot_longer(pr_0:pr_28, names_sep = "_", names_to = c(NA, "day")) |>
+  arrange(age, day) |>
+  mutate(arm = 12, day = as.numeric(day))
+
+bind_rows(dat_0, dat_2, dat_12) |>
+  left_join(arm_labels, by = "arm") |>
+  ggplot(aes(x = day, ydist = value, colour = frm_fac, shape = tim_fac, group = interaction(frm_fac, tim_fac))) +
+  facet_wrap(~age) +
+  stat_pointinterval(position = position_dodge(width = 2)) +
+  labs(
+    x = "Day relative to due date (day 0)",
+    y = "Proportion vaccinated"
+  )
+```
+
+## Posterior predictive checks
+
+### All index vaccinations
+
+```{r}
+#| label: compute-posterior-predictive-checks
+#| code-summary: Computation of posterior predictive checks
+
+# Subjecti-specific Pr(vax by day d)
+vax_i <- sapply(1:nrow(dat), \(i) {
+  rfun_haz_to_vax(
+    with(
+      age_haz_ref,
+      `logistic-hazard`[arm == dat$arm[i] & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
+    )
+  )
+})
+
+vax_i_d28 <- sapply(vax_i, FUN = `[`, 43)
+vax_i_d28 <- do.call(c, vax_i_d28)
+
+vax_i_d14 <- sapply(vax_i, FUN = `[`, 29)
+vax_i_d14 <- do.call(c, vax_i_d14)
+
+vax_i_d7 <- sapply(vax_i, FUN = `[`, 22)
+vax_i_d7 <- do.call(c, vax_i_d7)
+
+vax_i_d0 <- sapply(vax_i, FUN = `[`, 15)
+vax_i_d0 <- do.call(c, vax_i_d0)
+
+res <- dat |>
+  select(arm, age, clinic_id, epoch, tt_vax_cens) |>
   mutate(
-    cp = cumsum(y) / max(n),
-    .by = c(age, arm)
+    y_28 = if_else(is.na(tt_vax_cens), 0, as.numeric(tt_vax_cens <= 28)),
+    y_14 = if_else(is.na(tt_vax_cens), 0, as.numeric(tt_vax_cens <= 14)),
+    y_7 = if_else(is.na(tt_vax_cens), 0, as.numeric(tt_vax_cens <= 7)),
+    y_0 = if_else(is.na(tt_vax_cens), 0, as.numeric(tt_vax_cens <= 0)),
+    pr_28 = vax_i_d28,
+    pr_14 = vax_i_d14,
+    pr_7 = vax_i_d7,
+    pr_0 = vax_i_d0,
+    ypred_28 = rfun(rbinom)(length(vax_i_d28), 1, vax_i_d28),
+    ypred_14 = rfun(rbinom)(length(vax_i_d14), 1, vax_i_d14),
+    ypred_7 = rfun(rbinom)(length(vax_i_d7), 1, vax_i_d7),
+    ypred_0 = rfun(rbinom)(length(vax_i_d0), 1, vax_i_d0)
+  )
+
+res_age <- res |>
+  summarise(
+    across(starts_with("y_"), mean),
+    across(starts_with("pr_"), rvar_mean),
+    across(starts_with("ypred_"), rvar_mean),
+    .by = age
   ) |>
-  mutate(
-    age = factor(age, labels = paste0(c("2", "4", "6", "12", "18", "48"), "m"))
+  arrange(age) |>
+  pivot_longer(y_28:ypred_0, names_sep = "_", names_to = c("measure", "day")) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  mutate(y = mean(y), day = as.numeric(day))
+
+res_clinic <- res |>
+  summarise(
+    across(starts_with("y_"), mean),
+    across(starts_with("pr_"), rvar_mean),
+    across(starts_with("ypred_"), rvar_mean),
+    .by = clinic_id
   ) |>
-  ggplot(aes(time, cp)) +
-  facet_grid(arm ~ age) +
-  stat_interval(aes(ydist = v), size = 1) +
-  geom_point(colour = "red", shape = 21, size = .5) +
-  scale_x_continuous("Days from due date", breaks = seq(-28, 28, 7)) +
-  scale_y_continuous("Proportion vaccinated", breaks = seq(0, 1, 0.2)) +
-  theme(legend.position = "bottom")
-ggsave(
-  file.path(out_figs, "vax-tte-postpred-age-arm-index-cc.pdf"),
-  p,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6.5
-)
+  arrange(clinic_id) |>
+  pivot_longer(y_28:ypred_0, names_sep = "_", names_to = c("measure", "day")) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  mutate(y = mean(y), day = as.numeric(day))
+
+# For timing, need to account for when SMS's are sent.
+# For day 0, everyone is either "None" or "-14 days" or "0 days"
+
+res_timing <- res |>
+  left_join(arm_labels |> select(arm, tim_fac, sms_time), by = "arm") |>
+  summarise(
+    across(starts_with("y_"), mean),
+    across(starts_with("pr_"), rvar_mean),
+    across(starts_with("ypred_"), rvar_mean),
+    .by = c(age, tim_fac)
+  ) |>
+  arrange(age, tim_fac) |>
+  pivot_longer(y_28:ypred_0, names_sep = "_", names_to = c("measure", "day")) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  mutate(y = mean(y), day = as.numeric(day))
+
+
+res_epoch <- res |>
+  summarise(
+    across(starts_with("y_"), mean),
+    across(starts_with("pr_"), rvar_mean),
+    across(starts_with("ypred_"), rvar_mean),
+    .by = epoch
+  ) |>
+  arrange(epoch) |>
+  pivot_longer(y_28:ypred_0, names_sep = "_", names_to = c("measure", "day")) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  mutate(y = mean(y), day = as.numeric(day))
+
+
+p_age <- ggplot(res_age, aes(day)) +
+  facet_wrap(~age) +
+  stat_interval(aes(ydist = ypred)) +
+  geom_point(aes(y = y)) +
+  geom_line(aes(y = y))
+
+p_clinic <- ggplot(res_clinic, aes(day)) +
+  facet_wrap(~clinic_id) +
+  stat_interval(aes(ydist = ypred)) +
+  geom_point(aes(y = y)) +
+  geom_line(aes(y = y))
+
+p_epoch <- ggplot(res_epoch, aes(day)) +
+  facet_wrap(~epoch) +
+  stat_interval(aes(ydist = ypred)) +
+  geom_point(aes(y = y)) +
+  geom_line(aes(y = y))
+
+p_timing <- ggplot(res_timing, aes(day)) +
+  facet_grid(age~.) +
+  stat_pointinterval(
+    aes(ydist = ypred, colour = tim_fac), position = position_dodge(width = 3)) +
+  geom_point(aes(y = y)) +
+  geom_line(aes(y = y))
+```
+
+
+```{r}
+#| label: fig-posterior-predict-age
+#| fig-cap: |
+#|    Posterior predictive distribution of on-time vaccination by age at day 0, 7, 14, and 28.
+#|    Points and lines display empirical estimates.
+p_age
+```
+
+```{r}
+#| label: fig-posterior-predict-clinic
+#| fig-cap: |
+#|    Posterior predictive distribution of on-time vaccination by clinic at day 0, 7, 14, and 28.
+#|    Points and lines display empirical estimates.
+p_clinic
+```
+
+```{r}
+#| label: fig-posterior-predict-epoch
+#| fig-cap: |
+#|    Posterior predictive distribution of on-time vaccination by epoch at day 0, 7, 14, and 28.
+#|    Points and lines display empirical estimates.
+p_epoch
 ```
