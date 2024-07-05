@@ -221,6 +221,7 @@ if (refit_model) {
     refresh = 10
   )
   fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"))
+  saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-data.rds"))
 
   fit_cc <- stanmod$sample(
     data = dd_cc,
@@ -233,6 +234,7 @@ if (refit_model) {
     refresh = 10
   )
   fit_cc$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-cc.rds"))
+  saveRDS(dd_cc, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-data.rds"))
 } else {
   fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"))
   fit_cc <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-cc.rds"))
