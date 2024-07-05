@@ -694,9 +694,9 @@ if (refit_model) {
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
-    iter_warmup = 100,
-    iter_sampling = 100,
-    adapt_delta = 0.80,
+    iter_warmup = 500,
+    iter_sampling = 250,
+    adapt_delta = 0.99,
     refresh = 10
   )
   fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-first.rds"))
