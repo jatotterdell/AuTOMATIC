@@ -1396,7 +1396,7 @@ p_timing <- ggplot(res_timing, aes(day)) +
 ```{r}
 #| label: fig-posterior-predict-age-cc
 #| fig-cap: |
-#|    Posterior predictive distribution of on-time vaccination by age at day 0, 7, 14, and 28.
+#|    Posterior predictive distribution of on-time vaccination by age at day -7, 0, 7, 14, and 28.
 #|    Points and lines display empirical estimates.
 p_age
 ```
@@ -1404,7 +1404,7 @@ p_age
 ```{r}
 #| label: fig-posterior-predict-clinic-cc
 #| fig-cap: |
-#|    Posterior predictive distribution of on-time vaccination by clinic at day 0, 7, 14, and 28.
+#|    Posterior predictive distribution of on-time vaccination by clinic at day -7, 0, 7, 14, and 28.
 #|    Points and lines display empirical estimates.
 p_clinic
 ```
@@ -1412,7 +1412,15 @@ p_clinic
 ```{r}
 #| label: fig-posterior-predict-epoch-cc
 #| fig-cap: |
-#|    Posterior predictive distribution of on-time vaccination by epoch at day 0, 7, 14, and 28.
+#|    Posterior predictive distribution of on-time vaccination by epoch at day -7, 0, 7, 14, and 28.
 #|    Points and lines display empirical estimates.
 p_epoch
+```
+
+```{r}
+#| label: fig-posterior-predict-timing-cc
+#| fig-cap: |
+#|    Posterior predictive distribution of on-time vaccination by assigned timing at day -7, 0, 7, 14, and 28.
+#|    Points and lines display empirical estimates.
+p_timing
 ```
