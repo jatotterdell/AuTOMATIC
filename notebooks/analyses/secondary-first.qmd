@@ -1339,9 +1339,9 @@ res_timing <- res |>
     across(starts_with("y_"), mean),
     across(starts_with("pr_"), rvar_mean),
     across(starts_with("ypred_"), rvar_mean),
-    .by = c(age, tim_fac)
+    .by = tim_fac
   ) |>
-  arrange(age, tim_fac) |>
+  arrange(tim_fac) |>
   pivot_longer(y_28:`ypred_-7`, names_sep = "_", names_to = c("measure", "day")) |>
   pivot_wider(names_from = measure, values_from = value) |>
   mutate(y = mean(y), day = as.numeric(day))
@@ -1382,11 +1382,8 @@ p_epoch <- ggplot(res_epoch, aes(day)) +
   scale_x_continuous(breaks = c(-7, 0, 7, 14, 28))
 
 p_timing <- ggplot(res_timing, aes(day)) +
-  facet_grid(age ~ .) +
-  stat_pointinterval(
-    aes(ydist = ypred, colour = tim_fac),
-    position = position_dodge(width = 3)
-  ) +
+  facet_wrap(~tim_fac) +
+  stat_interval(aes(ydist = ypred)) +
   geom_point(aes(y = y)) +
   geom_line(aes(y = y)) +
   scale_x_continuous(breaks = c(-7, 0, 7, 14, 28))
