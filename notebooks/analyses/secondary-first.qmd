@@ -731,6 +731,9 @@ sub_drws_cc <- resample_draws(drws_cc, ndraws = 200)
 
 ## Diagnostics
 
+Model is slow to run and tends to hit max tree depth, but, sampling generally okay though inefficient.
+In hindsight, should have just specified as continuous-time rather than discrete-time given the sample size.
+
 ```{r}
 #| label: model-diagnostic-summary
 fit$diagnostic_summary()
@@ -971,13 +974,14 @@ p_epoch_clinic_cc
 
 ## Standardised comparisons
 
-The 7-day SMS messages tended to have higher conditional odds of vaccination, however, due to the timing of the messages, the effect on time-to-vaccination is lesser than earlier messages. Standardised comparisons of vaccination timing are reported in ...
+The 7-day SMS messages tended to have higher conditional odds of vaccination, however, due to the timing of the messages, the effect on time-to-vaccination is lesser than earlier messages.
 
-### All first vaccinations
+### All index vaccinations
 
 ```{r}
 #| label: setup-functions
 # Get age-specific hazard data for a given arm
+
 get_age_hazard_data <- function(drws, dd, arm = 1) {
   drws_surv <- lapply(1:6, function(i) {
     tibble(
@@ -998,91 +1002,124 @@ haz_to_vax <- function(x) {
 }
 rfun_haz_to_vax <- rfun(haz_to_vax)
 
-age_haz_ref <- lapply(1:13, \(.x) get_age_hazard_data(sub_drws, dd, arm = .x))
-age_haz_ref <- bind_rows(age_haz_ref, .id = "arm") |>
-  mutate(arm = as.numeric(arm) - 1, age = as.numeric(age))
 clinic_i <- sub_drws$gamma_clinic[dat$clinic]
 epoch_i <- sub_drws$gamma_epoch[dat$epoch]
+clinic_epoch_i <- clinic_i + epoch_i
+
+age_haz_ref_list <- lapply(1:13, \(.x) get_age_hazard_data(sub_drws, dd, arm = .x))
+age_haz_ref <- bind_rows(age_haz_ref_list, .id = "arm") |>
+  mutate(arm = as.numeric(arm) - 1, age = as.numeric(age))
 ```
 
 ```{r}
-#| eval: false
-vax_i_arm0 <- sapply(1:nrow(dat), \(i) {
-  rfun_haz_to_vax(
-    with(
-      age_haz_ref,
-      `logistic-hazard`[arm == 0 & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
-    )
-  )
-})
+#| label: calculate-arm-age-standardised
+#| code-summary: Calculate arm/age standardised vaccination timings
+#| cache: true
 
-vax_i_arm2 <- sapply(1:nrow(dat), \(i) {
-  rfun_haz_to_vax(
-    with(
-      age_haz_ref,
-      `logistic-hazard`[arm == 2 & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
-    )
-  )
-})
+sub_dat <- dat |>
+  select(id, agegrp)
 
-vax_i_arm12 <- sapply(1:nrow(dat), \(i) {
-  rfun_haz_to_vax(
-    with(
-      age_haz_ref,
-      `logistic-hazard`[arm == 12 & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
-    )
-  )
-})
+create_arm_age_standardised <- function(dat, arm_num, age_haz_ref, clinic_i, epoch_i) {
+  ids <- c(8, 15, 22, 29, 43) + 14
+  tts <- c(-7, 0, 7, 14, 28)
+  vax_i <- do.call(rbind, sapply(1:nrow(dat), \(i) {
+    rfun_haz_to_vax(
+      with(
+        age_haz_ref,
+        `logistic-hazard`[arm == arm_num & age == dat$agegrp[i]] + clinic_i[i] + epoch_i[i]
+      )
+    )[ids]
+  }))
+  colnames(vax_i) <- paste0("pr_", tts)
+  out <- bind_cols(dat, as_tibble(vax_i)) |>
+    summarise(
+      across(starts_with("pr_"), rvar_mean),
+      .by = agegrp
+    ) |>
+    mutate(arm = arm_num) |>
+    arrange(agegrp)
+  return(out)
+}
 
-sub_vax_i_arm0 <- do.call(rbind, lapply(vax_i_arm0, FUN = `[`, c(15, 22, 29, 43)))
-sub_vax_i_arm2 <- do.call(rbind, lapply(vax_i_arm2, FUN = `[`, c(15, 22, 29, 43)))
-sub_vax_i_arm12 <- do.call(rbind, lapply(vax_i_arm12, FUN = `[`, c(15, 22, 29, 43)))
-colnames(sub_vax_i_arm12) <-
-  colnames(sub_vax_i_arm2) <- colnames(sub_vax_i_arm0) <- paste0("pr_", c(0, 7, 14, 28))
-sub_vax_i_arm0 <- as_tibble(sub_vax_i_arm0)
-sub_vax_i_arm2 <- as_tibble(sub_vax_i_arm2)
-sub_vax_i_arm12 <- as_tibble(sub_vax_i_arm12)
+vax_0 <- create_arm_age_standardised(sub_dat, 0, age_haz_ref, clinic_i, epoch_i)
+vax_1 <- create_arm_age_standardised(sub_dat, 1, age_haz_ref, clinic_i, epoch_i)
+vax_2 <- create_arm_age_standardised(sub_dat, 2, age_haz_ref, clinic_i, epoch_i)
+vax_3 <- create_arm_age_standardised(sub_dat, 3, age_haz_ref, clinic_i, epoch_i)
+vax_4 <- create_arm_age_standardised(sub_dat, 4, age_haz_ref, clinic_i, epoch_i)
+vax_5 <- create_arm_age_standardised(sub_dat, 5, age_haz_ref, clinic_i, epoch_i)
+vax_6 <- create_arm_age_standardised(sub_dat, 6, age_haz_ref, clinic_i, epoch_i)
+vax_7 <- create_arm_age_standardised(sub_dat, 7, age_haz_ref, clinic_i, epoch_i)
+vax_8 <- create_arm_age_standardised(sub_dat, 8, age_haz_ref, clinic_i, epoch_i)
+vax_9 <- create_arm_age_standardised(sub_dat, 9, age_haz_ref, clinic_i, epoch_i)
+vax_10 <- create_arm_age_standardised(sub_dat, 10, age_haz_ref, clinic_i, epoch_i)
+vax_11 <- create_arm_age_standardised(sub_dat, 11, age_haz_ref, clinic_i, epoch_i)
+vax_12 <- create_arm_age_standardised(sub_dat, 12, age_haz_ref, clinic_i, epoch_i)
 
-dat_0 <- dat |>
-  select(age) |>
-  bind_cols(sub_vax_i_arm0) |>
-  summarise(
-    across(pr_0:pr_28, rvar_mean),
-    .by = age
-  ) |>
-  pivot_longer(pr_0:pr_28, names_sep = "_", names_to = c(NA, "day")) |>
-  arrange(age, day) |>
-  mutate(arm = 0, day = as.numeric(day))
-dat_2 <- dat |>
-  select(age) |>
-  bind_cols(sub_vax_i_arm2) |>
-  summarise(
-    across(pr_0:pr_28, rvar_mean),
-    .by = age
-  ) |>
-  pivot_longer(pr_0:pr_28, names_sep = "_", names_to = c(NA, "day")) |>
-  arrange(age, day) |>
-  mutate(arm = 2, day = as.numeric(day))
-dat_12 <- dat |>
-  select(age) |>
-  bind_cols(sub_vax_i_arm12) |>
-  summarise(
-    across(pr_0:pr_28, rvar_mean),
-    .by = age
-  ) |>
-  pivot_longer(pr_0:pr_28, names_sep = "_", names_to = c(NA, "day")) |>
-  arrange(age, day) |>
-  mutate(arm = 12, day = as.numeric(day))
-
-bind_rows(dat_0, dat_2, dat_12) |>
+vax_res <- bind_rows(
+  vax_0,
+  vax_1,
+  vax_2,
+  vax_3,
+  vax_4,
+  vax_5,
+  vax_6,
+  vax_7,
+  vax_8,
+  vax_9,
+  vax_10,
+  vax_11,
+  vax_12
+) |>
   left_join(arm_labels, by = "arm") |>
-  ggplot(aes(x = day, ydist = value, colour = frm_fac, shape = tim_fac, group = interaction(frm_fac, tim_fac))) +
-  facet_wrap(~age) +
-  stat_pointinterval(position = position_dodge(width = 2)) +
+  pivot_longer(starts_with("pr_"), names_sep = "_", names_to = c(NA, "day")) |>
+  mutate(day = as.numeric(day)) |>
+  left_join(age_label, by = c("agegrp"))
+```
+
+```{r}
+#| label: fig-arm-age-standardised-vaccination-timing
+#| fig-cap:
+#|    Standardised time to vaccination by arm and age group.
+#| fig-height: 6
+cols <- paletteer_d("nord::aurora", n = 3)
+vax_res |>
+  mutate(day = factor(day)) |>
+  ggplot(aes(x = day, ydist = value, colour = tim_fac, shape = frm_fac, group = interaction(frm_fac, tim_fac))) +
+  facet_wrap(~age_lab, scales = "free_y", ncol = 1) +
+  stat_pointinterval(position = position_dodge(width = .8), .width = 0.95) +
   labs(
     x = "Day relative to due date (day 0)",
-    y = "Proportion vaccinated"
-  )
+    y = "Proportion vaccinated by day",
+    colour = "Timing",
+    shape = "Framing"
+  ) +
+  scale_y_continuous(breaks = seq(0, 1, by = 0.1)) +
+  scale_colour_manual(values = c("black", cols))
+```
+
+```{r}
+#| label: fig-arm-age-standardised-vaccination-timing-difference
+#| fig-cap:
+#|    Difference in standardised time to vaccination compared to no SMS by arm and age group.
+#| fig-height: 6
+vax_res |>
+  arrange(agegrp, day, arm) |>
+  mutate(
+    dif = value - value[1],
+    .by = c(agegrp, day)
+  ) |>
+  mutate(day = factor(day)) |>
+  ggplot(aes(x = day, ydist = dif, colour = tim_fac, shape = frm_fac, group = interaction(frm_fac, tim_fac))) +
+  facet_wrap(~age_lab, scales = "free_y", ncol = 1) +
+  stat_pointinterval(position = position_dodge(width = .8), .width = 0.95) +
+  labs(
+    x = "Day relative to due date (day 0)",
+    y = "Differeince in proportion vaccinated (vs no SMS)",
+    colour = "Timing",
+    shape = "Framing"
+  ) +
+  scale_y_continuous(breaks = seq(0, 1, by = 0.05)) +
+  scale_colour_manual(values = c("black", cols))
 ```
 
 ## Posterior predictive checks
@@ -1162,22 +1199,18 @@ res_clinic <- res |>
   pivot_wider(names_from = measure, values_from = value) |>
   mutate(y = mean(y), day = as.numeric(day))
 
-# For timing, need to account for when SMS's are sent.
-# For day 0, everyone is either "None" or "-14 days" or "0 days"
-
 res_timing <- res |>
   left_join(arm_labels |> select(arm, tim_fac, sms_time), by = "arm") |>
   summarise(
     across(starts_with("y_"), mean),
     across(starts_with("pr_"), rvar_mean),
     across(starts_with("ypred_"), rvar_mean),
-    .by = c(age, tim_fac)
+    .by = tim_fac
   ) |>
-  arrange(age, tim_fac) |>
+  arrange(tim_fac) |>
   pivot_longer(y_28:`ypred_-7`, names_sep = "_", names_to = c("measure", "day")) |>
   pivot_wider(names_from = measure, values_from = value) |>
   mutate(y = mean(y), day = as.numeric(day))
-
 
 res_epoch <- res |>
   summarise(
@@ -1214,11 +1247,8 @@ p_epoch <- ggplot(res_epoch, aes(day)) +
   scale_x_continuous(breaks = c(-7, 0, 7, 14, 28))
 
 p_timing <- ggplot(res_timing, aes(day)) +
-  facet_grid(age ~ .) +
-  stat_pointinterval(
-    aes(ydist = ypred, colour = tim_fac),
-    position = position_dodge(width = 3)
-  ) +
+  facet_wrap(~tim_fac) +
+  stat_interval(aes(ydist = ypred)) +
   geom_point(aes(y = y)) +
   geom_line(aes(y = y)) +
   scale_x_continuous(breaks = c(-7, 0, 7, 14, 28))
@@ -1228,7 +1258,7 @@ p_timing <- ggplot(res_timing, aes(day)) +
 ```{r}
 #| label: fig-posterior-predict-age
 #| fig-cap: |
-#|    Posterior predictive distribution of on-time vaccination by age at day 0, 7, 14, and 28.
+#|    Posterior predictive distribution of on-time vaccination by age at day -7, 0, 7, 14, and 28.
 #|    Points and lines display empirical estimates.
 p_age
 ```
@@ -1236,7 +1266,7 @@ p_age
 ```{r}
 #| label: fig-posterior-predict-clinic
 #| fig-cap: |
-#|    Posterior predictive distribution of on-time vaccination by clinic at day 0, 7, 14, and 28.
+#|    Posterior predictive distribution of on-time vaccination by clinic at day -7, 0, 7, 14, and 28.
 #|    Points and lines display empirical estimates.
 p_clinic
 ```
@@ -1244,10 +1274,19 @@ p_clinic
 ```{r}
 #| label: fig-posterior-predict-epoch
 #| fig-cap: |
-#|    Posterior predictive distribution of on-time vaccination by epoch at day 0, 7, 14, and 28.
+#|    Posterior predictive distribution of on-time vaccination by epoch at day -7, 0, 7, 14, and 28.
 #|    Points and lines display empirical estimates.
 p_epoch
 ```
+
+```{r}
+#| label: fig-posterior-predict-timing
+#| fig-cap: |
+#|    Posterior predictive distribution of on-time vaccination by assigned timing at day -7, 0, 7, 14, and 28.
+#|    Points and lines display empirical estimates.
+p_timing
+```
+
 
 ### First vaccinations contemporaneous with control
 
