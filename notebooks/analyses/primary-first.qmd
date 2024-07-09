@@ -4,6 +4,8 @@ description: |
   The primary analysis only considers first vaccinations,
   irrespective of whether all of the available SMS messages 
   could have been received or not.
+
+  Statistical models are run in R/analyses/primary/primary-first.R
 order: 1
 ---
 
@@ -377,7 +379,7 @@ dat |>
 
 ## Timing of vaccinations
 
-Timing of vaccine receipt relative to the scheduled due date is shown in @fig-vaccination-timing. These are not directly comparable due to the changes in allocations and available clinics over time.
+Timing of vaccine receipt relative to the scheduled due date is shown in @fig-vaccination-timing. These are not directly comparable due to the changes in allocations and available clinics over time. Note also that these summary figures do not treat the SMS interventions as time-varying.
 
 ```{r}
 #| label: fig-vaccination-timing
@@ -431,8 +433,6 @@ ggsave(
 p_vax_timing_cc
 ```
 
-Timing of vaccine receipt relative to the scheduled due date is shown in @fig-vaccination-timing-notcc for only those first vaccinations which were **not** concurrent with the control group.
-
 ```{r}
 #| label: tbl-vax-ontime-timing-first-cc
 #| tbl-cap: |
@@ -452,6 +452,8 @@ tab_cc_out <- tab_cc |>
 cat(tab_cc_out, file = file.path(out_tabs, "vax-ontime-timing-first-cc.tex"))
 tab_cc
 ```
+
+Timing of vaccine receipt relative to the scheduled due date is shown in @fig-vaccination-timing-notcc for only those first vaccinations which were **not** concurrent with the control group.
 
 ```{r}
 #| label: fig-vaccination-timing-notcc
@@ -598,7 +600,11 @@ fit_cc$diagnostic_summary()
 
 ### All first vaccinations
 
-@tbl-posterior-odds-trt-first summarises the conditional posterior odds of on-time vaccination for each SMS combination. The best performing SMS was -14 days + positive framing (1.36 [1.08, 1.68]), however many SMS options were probably somehwat effective and there was insufficient precision to differentiate between the effectiveness of SMS messages. Posterior ranks are shwon in @fig-posterior-ranks-arm. 
+@tbl-posterior-odds-trt-first and @fig-posterior-summary-arm-age summarises the conditional posterior odds ratios of on-time vaccination for each SMS combination relative to no SMS. The best performing SMS was -14 days + positive framing, however many SMS options were probably somehwat effective and there was insufficient precision to differentiate between the effectiveness of SMS messages. 
+
+Additive effect summaries are shown in @fig-posterior-summary-arm-additive. On average, any SMS was effective compared to no SMS. The neutral framing looked particularly poor, but this may be due to chance lower on-time vaccination following the early interims resulting in reduced allocations and little opportunity to recover with additional information.
+
+Posterior ranks are shown in @fig-posterior-ranks-arm. The "best" message options were most likely -14 days positive and 0 days social benefit, although with little precision.
 
 On-time vaccinations tended to decrease over time (@fig-posterior-summary-clinic-epoch).
 
@@ -967,6 +973,8 @@ ggplot(rank_dat_long, aes(x = rank_num, y = mean(value))) +
 
 ### All first vaccinations
 
+@fig-standardised-on-time-vaccination reports posterior standardised differences for the probability of on-time vaccination, with standardisation to the observed trial sample. For example, hypothetically, if all participants had have been assigned to no SMS we might expect about 0.48 of 12-month vaccinations to have occurred on time, whereas if all participants had been assigned to positive -14 days SMS we might expect about 0.55 of 12-month vaccinations to have occurred on time.
+
 ```{r}
 #| label: fig-standardised-on-time-vaccination
 #| fig-cap: Standardised probability of on time vaccinations by study arm.
@@ -1114,6 +1122,156 @@ ggsave(
 g
 ```
 
+
+# Model Results - Age-varying effects
+
+This section reports on results from the age-specific effects model. For most SMS combinations, the greatest benefit was observed in 18m and 48m vaccination occasions. As expected, there was little observable effect in either direction for 2m due to the timing of the SMS messages (@fig-posterior-summary-arm-age-specific).
+
+
+```{r}
+#| label: model-age-specific
+#| code-summary: Model fit
+# Model ----
+# Model is run in R/analyses/primary/primary-first.R
+fit <- readRDS(file.path(out_mods, "primary-model-first-age.rds"))
+fit_cc <- readRDS(file.path(out_mods, "primary-model-first-cc-age.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws())
+drws$eta <- standat_log$Xdes %**% t(drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1, ]
+drws_sub <- resample_draws(drws, ndraws = 500)
+
+# Contemporaneous with controls posterior ----
+drws_cc <- as_draws_rvars(fit_cc$draws())
+drws_cc$eta <- standat_log_cc$Xdes %**% t(drws_cc$beta_trt)
+drws_cc$lor <- drws_cc$eta - drws_cc$eta[1, ]
+drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-specific
+fit$diagnostic_summary()
+fit_cc$diagnostic_summary()
+```
+
+:::
+
+## All first vaccinations
+
+### Parameter summaries
+
+```{r}
+#| label: fig-posterior-summary-arm-age-specific
+#| fig-cap: Posterior summaries for age-specific SMS effects.
+#| fig-width: 6
+#| fig-height: 4
+p_arm <- bind_cols(
+  arm_labels,
+  as_tibble(drws[["lor"]])
+) |>
+  pivot_longer(V1:V6, names_prefix = "V", names_to = "agegrp") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  filter(tim_fac != "None") |>
+  ggplot(aes(xdist = exp(value), y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free_x", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
+  scale_y_discrete(limits = rev) +
+  scale_x_log10(n.breaks = 6) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+p_arm
+```
+
+```{r}
+#| label: fig-posterior-summary-clinic-epoch-age-specific
+#| fig-cap: Posterior summaries for clinic and epoch terms.
+p_epoch <- bind_cols(
+  epoch_label,
+  as_tibble(drws["gamma_epoch"])
+) |>
+  ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2, 4))
+
+p_clinic <- bind_cols(
+  clinic_label,
+  as_tibble(drws["gamma_clinic"])
+) |>
+  ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
+p_or_2 <- p_epoch | p_clinic
+p_or_2
+```
+
+## First vaccinations contemporaneous with control
+
+### Parameter summaries
+
+```{r}
+#| label: fig-posterior-summary-arm-age-specific-cc
+#| fig-cap: Posterior summaries for age-specific SMS effects.
+#| fig-width: 6
+#| fig-height: 4
+p_arm <- bind_cols(
+  arm_labels,
+  as_tibble(drws_cc[["lor"]])
+) |>
+  pivot_longer(V1:V6, names_prefix = "V", names_to = "agegrp") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  filter(tim_fac != "None") |>
+  ggplot(aes(xdist = exp(value), y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free_x", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
+  scale_y_discrete(limits = rev) +
+  scale_x_log10(breaks = c(0.5, 1, 2, 3)) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+p_arm
+```
+
+```{r}
+#| label: fig-posterior-summary-clinic-epoch-age-specific-cc
+#| fig-cap: Posterior summaries for clinic and epoch terms.
+p_epoch <- bind_cols(
+  epoch_label_cc,
+  as_tibble(drws_cc["gamma_epoch"])
+) |>
+  ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2, 4))
+
+p_clinic <- bind_cols(
+  clinic_label_cc,
+  as_tibble(drws_cc["gamma_clinic"])
+) |>
+  ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
+p_or_2 <- p_epoch | p_clinic
+p_or_2
+```
 
 # Session {.appendix}
 
