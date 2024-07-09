@@ -172,6 +172,11 @@ epoch_label_cc <- dat_cc |>
   summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
+
+timings <- data.frame(
+  Timing = c("-14 days", "0 days", "7 days"),
+  day = c(-14, 0, 7)
+)
 ```
 
 # Descriptive
@@ -184,11 +189,7 @@ What follows are age-specific empirical estimates for hazard and survival of vac
 #| label: fig-empirical-hazard-age
 #| code-summary: Age-specific hazard
 #| fig-cap: Empirical estimates of hazard and survival by age of vaccination.
-timings <- data.frame(
-  Timing = c("-14 days", "0 days", "7 days"),
-  day = c(-14, 0, 7)
-)
-
+#| include: false
 lifetable_age <- dat_tte |>
   group_by(time, age) |>
   summarise(n = sum(n), y = sum(y), .groups = "drop") |>
@@ -227,7 +228,8 @@ p_age
 #| code-summary: Age/timing-specific hazard
 #| fig-cap: |
 #|    Empirical estimates of hazard and survival by age of vaccination and assigned SMS timing.
-#|    Red dotted line indicates control group.
+#|    Here the SMS timing groups are treated as distinct at the outset.
+#|    That is, infants only ever contribute to the hazard for their assigned SMS timing.
 lifetable_arm_age <- dat_tte |>
   left_join(arm_labels |> select(arm, sms_time, tim_fac, frm_fac), by = "arm") |>
   group_by(age, tim_fac, time) |>
@@ -235,40 +237,59 @@ lifetable_arm_age <- dat_tte |>
   group_by(Age = age, Timing = tim_fac) |>
   mutate(
     Hazard = y / n,
-    Survival = cumprod(1 - Hazard),
-    Probability = Hazard * lag(Survival, default = 1)
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
   ) |>
   pivot_longer(Hazard:Probability) |>
   ungroup() |>
   left_join(age_label, by = c("age" = "agegrp"))
-lifetable_arm_age_all <- lifetable_arm_age |>
-  mutate(
-    grp = Timing,
-    ctrl = factor(if_else(Timing == "None", 1, 0)),
-    Timing = NULL
-  )
+
+# lifetable_arm_age_all <- lifetable_arm_age |>
+#   mutate(
+#     grp = Timing,
+#     ctrl = factor(if_else(Timing == "None", 1, 0)),
+#     Timing = NULL
+#   )
+
+# p_age <- lifetable_arm_age |>
+#   filter(name == "Survival", Timing != "None") |>
+#   ggplot(aes(time, 1 - value)) +
+#   facet_grid(Timing ~ age_lab, scales = "free_y") +
+#   geom_line(
+#     data = lifetable_arm_age_all |>
+#       filter(name == "Survival", ctrl == 0),
+#     aes(group = grp), colour = "grey75"
+#   ) +
+#   geom_line(
+#     data = lifetable_arm_age_all |>
+#       filter(name == "Survival", ctrl == 1),
+#     colour = "red", linetype = 2
+#   ) +
+#   geom_step() +
+#   geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
+#   labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated") +
+#   scale_x_continuous(breaks = seq(-28, 28, 7)) +
+#   theme(
+#     strip.background = element_blank(),
+#     strip.placement = "outside"
+#   )
+
+cols <- paletteer_d("nord::aurora", n = 3)
 p_age <- lifetable_arm_age |>
-  filter(name == "Survival", Timing != "None") |>
-  ggplot(aes(time, 1 - value)) +
-  facet_grid(Timing ~ age_lab, scales = "free_y") +
-  geom_line(
-    data = lifetable_arm_age_all |>
-      filter(name == "Survival", ctrl == 0),
-    aes(group = grp), colour = "grey75"
-  ) +
-  geom_line(
-    data = lifetable_arm_age_all |>
-      filter(name == "Survival", ctrl == 1),
-    colour = "red", linetype = 2
-  ) +
-  geom_step() +
+  ggplot(aes(time, value)) +
+  facet_grid(name ~ age_lab, scales = "free_y") +
+  geom_step(aes(colour = tim_fac)) +
   geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
-  labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated") +
+  labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated", colour = "SMS timing") +
   scale_x_continuous(breaks = seq(-28, 28, 7)) +
+  scale_colour_manual(values = c("black", cols)) +
   theme(
     strip.background = element_blank(),
-    strip.placement = "outside"
+    strip.placement = "outside",
+    legend.position = "bottom"
   )
+
 ggsave(
   file.path(out_figs, "empirical-incidence-age-timing-first.pdf"),
   p_age,
@@ -391,6 +412,7 @@ lifetable_arm_age_0 |>
 ```{r}
 #| label: fig-empirical-hazard-age-cc
 #| fig-cap: Empirical estimates of hazard and survival by age of vaccination, occasions contemporaneous with control.
+#| include: false
 lifetable_age <- dat_tte_cc |>
   group_by(time, age) |>
   summarise(n = sum(n), y = sum(y), .groups = "drop") |>
