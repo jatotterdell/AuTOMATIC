@@ -5,6 +5,8 @@ description: |
   which are taken to be occasions which could have been eligible
   for all available SMS messages, i.e., it excludes
   vaccinations which were given more than 14 days before the due date.
+
+  Statistical models are run in `R/analyses/primary/primary-index.R`
 order: 2
 ---
 
@@ -706,6 +708,77 @@ p_or_2
 p_params
 ```
 
+## Standardised comparison
+
+### All first vaccinations
+
+```{r}
+#| label: fig-standardised-on-time-vaccination
+#| fig-cap: Standardised probability of on time vaccinations by study arm.
+res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
+names(res) <- paste0("arm_", arm_labels$arm)
+res <- as_tibble(res)
+dat_log_cf <- bind_cols(dat_log, res)
+
+d_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  left_join(age_label, by = c("age" = "agegrp"))
+p_cf <- d_cf |>
+  ggplot(aes(xdist = cf, y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval(point_size = 1.5) +
+  labs(
+    x = "Standardised (to sample) proportion vaccinated on-time",
+    y = "SMS message timing/framing"
+  ) +
+  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-age-index.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+p_cf
+```
+
+```{r}
+#| label: fig-standardised-on-time-vaccination-diff
+#| fig-cap: Difference in standardised probability of on time vaccinations by study arm relative to no SMS.
+p_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(dif = cf - cf[1]) |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  ggplot(aes(y = frm_fac, xdist = dif)) +
+  ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval() +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(
+    x = "Difference in standardised proportion\nof on-time vaccination",
+    y = "SMS message timing/framing"
+  ) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-difference-index.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 3
+)
+p_cf
+```
+
+
 ## Posterior predictive summaries
 
 ### All first vaccinations
@@ -786,74 +859,153 @@ ggsave(
 g
 ```
 
-## Standardised comparison
+# Model Results - Age-varying effects
 
-### All first vaccinations
+This section reports on results from the age-specific effects model. For most SMS combinations, the greatest benefit was observed in 18m and 48m vaccination occasions. As expected, there was little observable effect in either direction for 2m due to the timing of the SMS messages (@fig-posterior-summary-arm-age-specific).
+
 
 ```{r}
-#| label: fig-standardised-on-time-vaccination
-#| fig-cap: Standardised probability of on time vaccinations by study arm.
-res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
-names(res) <- paste0("arm_", arm_labels$arm)
-res <- as_tibble(res)
-dat_log_cf <- bind_cols(dat_log, res)
+#| label: model-age-specific
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-index-age.rds"))
+fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc-age.rds"))
 
-d_cf <- dat_log_cf |>
-  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
-  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
-  mutate(arm = as.numeric(arm)) |>
-  left_join(arm_labels, by = "arm") |>
-  left_join(age_label, by = c("age" = "agegrp"))
-p_cf <- d_cf |>
-  ggplot(aes(xdist = cf, y = frm_fac)) +
-  facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval(point_size = 1.5) +
-  labs(
-    x = "Standardised (to sample) proportion vaccinated on-time",
-    y = "SMS message timing/framing"
-  ) +
-  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
+# Draws ----
+drws <- as_draws_rvars(fit$draws())
+drws$eta <- standat_log$Xdes %**% t(drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1, ]
+drws_sub <- resample_draws(drws, ndraws = 500)
+
+# Contemporaneous with controls posterior ----
+drws_cc <- as_draws_rvars(fit_cc$draws())
+drws_cc$eta <- standat_log_cc$Xdes %**% t(drws_cc$beta_trt)
+drws_cc$lor <- drws_cc$eta - drws_cc$eta[1, ]
+drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-specific
+fit$diagnostic_summary()
+fit_cc$diagnostic_summary()
+```
+
+:::
+
+## All first vaccinations
+
+### Parameter summaries
+
+```{r}
+#| label: fig-posterior-summary-arm-age-specific
+#| fig-cap: Posterior summaries for age-specific SMS effects.
+#| fig-width: 6
+#| fig-height: 4
+p_arm <- bind_cols(
+  arm_labels,
+  as_tibble(drws[["lor"]])
+) |>
+  pivot_longer(V1:V6, names_prefix = "V", names_to = "agegrp") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  filter(tim_fac != "None") |>
+  ggplot(aes(xdist = exp(value), y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free_x", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
   scale_y_discrete(limits = rev) +
+  scale_x_log10(n.breaks = 6) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-ggsave(
-  file.path(out_figs, "vax-ontime-cf-age-index.pdf"),
-  p_cf,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
-p_cf
+p_arm
 ```
 
 ```{r}
-#| label: fig-standardised-on-time-vaccination-diff
-#| fig-cap: Difference in standardised probability of on time vaccinations by study arm relative to no SMS.
-p_cf <- dat_log_cf |>
-  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
-  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
-  mutate(dif = cf - cf[1]) |>
-  mutate(arm = as.numeric(arm)) |>
-  left_join(arm_labels, by = "arm") |>
-  ggplot(aes(y = frm_fac, xdist = dif)) +
-  ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
-  geom_vline(xintercept = 0, linetype = 2) +
-  labs(
-    x = "Difference in standardised proportion\nof on-time vaccination",
-    y = "SMS message timing/framing"
-  ) +
+#| label: fig-posterior-summary-clinic-epoch-age-specific
+#| fig-cap: Posterior summaries for clinic and epoch terms.
+p_epoch <- bind_cols(
+  epoch_label,
+  as_tibble(drws["gamma_epoch"])
+) |>
+  ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
   scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2, 4))
+
+p_clinic <- bind_cols(
+  clinic_label,
+  as_tibble(drws["gamma_clinic"])
+) |>
+  ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
+p_or_2 <- p_epoch | p_clinic
+p_or_2
+```
+
+## First vaccinations contemporaneous with control
+
+### Parameter summaries
+
+```{r}
+#| label: fig-posterior-summary-arm-age-specific-cc
+#| fig-cap: Posterior summaries for age-specific SMS effects.
+#| fig-width: 6
+#| fig-height: 4
+p_arm <- bind_cols(
+  arm_labels,
+  as_tibble(drws_cc[["lor"]])
+) |>
+  pivot_longer(V1:V6, names_prefix = "V", names_to = "agegrp") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  filter(tim_fac != "None") |>
+  ggplot(aes(xdist = exp(value), y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free_x", space = "free_y", switch = "y") +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
+  scale_y_discrete(limits = rev) +
+  scale_x_log10(breaks = c(0.5, 1, 2, 3)) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-ggsave(
-  file.path(out_figs, "vax-ontime-cf-difference-index.pdf"),
-  p_cf,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 3
-)
-p_cf
+p_arm
+```
+
+```{r}
+#| label: fig-posterior-summary-clinic-epoch-age-specific-cc
+#| fig-cap: Posterior summaries for clinic and epoch terms.
+p_epoch <- bind_cols(
+  epoch_label_cc,
+  as_tibble(drws_cc["gamma_epoch"])
+) |>
+  ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2, 4))
+
+p_clinic <- bind_cols(
+  clinic_label_cc,
+  as_tibble(drws_cc["gamma_clinic"])
+) |>
+  ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
+  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
+p_or_2 <- p_epoch | p_clinic
+p_or_2
 ```
 
 # Session {.appendix}
