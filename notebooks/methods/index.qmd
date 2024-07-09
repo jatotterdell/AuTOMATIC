@@ -1,0 +1,98 @@
+---
+title: Methods
+order: 1
+---
+
+## Statistical Analyses
+
+The primary outcome was on time vaccination, defined as vaccination occurring within 28 days of the scheduled due date. A secondary outcome was time to vaccination.
+
+### On-time vaccination analyses
+
+The event of on-time vaccination was analysed assuming logistic regression models. For child $i$, let $Y_i=1$ indicate an on-time vaccination, let $x_{\text{arm}}$ denote the design vector for $\text{arm}\in\{1,\ldots,13\}$, $w_{\text{age}}$ the design vector for $\text{age}\in\{1,\ldots,6\}$, $\xi_\text{epoch}$ the shift corresponding to $\text{epoch} \in\{1,\ldots,T\}$, and $\zeta_\text{clinic}$ the shift corresponding to $\text{clinic} \in\{1,\ldots,C\}$. The primary model was then
+
+$$
+\begin{aligned}
+Y_{i} &\sim \text{Bernoulli}(\pi_i) \\
+\pi_i &= \text{logit}^{-1}(\eta_i) \\
+\eta_i &= x_{\text{arm}_i}^\mathsf{T}\beta + w_{\text{age}_i}^{\mathsf{T}}\alpha + \xi_{\text{epoch}_i} + \zeta_{\text{clinic}_i} \\
+\beta_1 &\sim \text{Normal}(\text{logit}^{-1}(0.8), 2.5^2) \\
+\beta_2,\ldots,\beta_{13} &\sim \text{Normal}(0, 1^2) \\
+\alpha_1,\ldots,\alpha_5 &\sim \text{Normal}(0, 2.5^2) \\
+\zeta_1,\ldots,\zeta_C | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
+\xi_1 &= 0 \\
+\xi_{t} | \tau_{\text{epoch}} &\sim \text{Normal}(\xi_{t-1}, \tau^2_{\text{epoch}}),\quad t=2,\ldots,T \\
+\tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1) \\
+\end{aligned}
+$$
+
+The design matrix for treatments and age use orthonormal contrasts. The $\beta_1$ parameter corresponds to the log-odds of on-time vaccination in the no SMS group, and $\beta_2$ to the average effect of SMS intervention giving equal weight to all message options.
+
+To summarise the effect of treatment we report on the change in conditional odds of on-time vaccination relative to the no SMS group for each SMS arm and standardised differences in probability of on-time vaccination.
+
+A limitation of this model is that it assumes homogeneity of SMS intervention effects across all age groups. Due to the nature of the 2-month vaccinations, this assumptions seems inadequate, as the timings of some messages mean that there is no opportunity to affect the vaccination event. The SAP also pre-specified analyses where age-specific intervention effects are estimated.
+
+### Time to vaccination analyses
+
+The SAP specified that we would analyse time to vaccination from -14 days to 42 days assuming proportional continuation ratio models. Due to limitations of the data, the specified timing results in overlap of the 2, 4, and 6 month scheduled vaccinations, for example, a vaccination receipt which occurs at day 39 after a 2-month due date could correspond to day -20 for the 4-month. The data processing assumes that the vaccination which occurs with 28 days either side of the due date corresponds to the scheduled vaccination. Therefore, it was deemed more appropriate to instead consider time to vaccination from -28 days to 28 days for first vaccinations, and for -14 days to 28 days for index vaccinations with censoring after day 28 rather than after day 42.
+
+The SAP pre-specified that the primary model was to assume a single baseline hazard shared across all ages and interventions. Upon inspection of the data it was noted that this assumption of a common baseline hazard is clearly inadequate, at least for the 2-month age group which has a very different pattern of vaccination timings compared to the other ages. For this reason, the models instead assumed age-specific baseline hazards with homogeneous proportional effects of intervention across each of these age-specific hazards.
+
+To summarise, the analysis reported here deviates from the SAP in the following two ways:
+
+-   time-to-vaccination is censored after day 28 instead of day 42
+-   age-specific baseline hazards instead of a single shared baseline hazard for all groups.
+
+Time to vaccination was modelled assuming proportional continuation ratio models (logistic discrete hazard model). Vaccination events may occur at days $d=-28,-27,\ldots,27,28$. with $y_{id} = 1$ denoting vaccination on day $d$ and $Y_{id}=0$ no vaccination up to day $d$. In other words, if $D_i$ is the day of vaccination for participant $i$, then $Y_{i,D_i} = 1$ and $Y_{i,d}=0$ for all $d<D_i$. If there is no vaccination record for participant $i$, then $Y_{i,d}=0$ for all $d=-28,-27,\ldots, 27,28$.
+
+Depending on assigned timing, SMS messages are scheduled to be sent on days $d\in\{-14,0,7\}$. We treat these as time-varying exposures such that all participants contribute to the baseline hazard (no SMS) until after the scheduled message date, at which point they contribute to the intervention effect. If $\tau_i$ denotes the SMS timing for participant $i$, then $u_{id} = \mathbf{1}_{[\tau_i,\infty)}(d)$ indicates whether the intervention is active at day \$d
+
+We modelled the baseline hazard semi-parametrically using penalised low-rank thin-plate regression splines with penalty order 2 and dimension 10 as implemented in the R package `mgcv` (Wood 2003). The baseline hazard for each vaccination age is governed by a distnct set of parameters.
+
+Recall the relevant discrete-time functions,
+
+$$
+\begin{aligned}
+  \lambda(t|x) &= \Pr(T=t|T\geq t, x) \\
+  S(t|x) &= \Pr(T>t|x) \\
+  &= \prod_{s=1}^t (1 - \lambda(s|x)) \\
+  F(t|x) &= 1 - S(t|x) \\
+  \Pr(T=t|x) &= \lambda(t|x)\prod_{s=1}^{t-1}(1 - \lambda(s|x))
+\end{aligned}
+$$
+
+then a general proportional continuation ratio models (logistic discrete hazard model) is one for which
+
+$$
+\begin{aligned}
+\lambda(t|x) &= \frac{\exp(\alpha_{t} + x^\mathsf{T}\beta)}{1 + \exp(\alpha_{t} + x^\mathsf{T}\beta)} \\
+\ln\left(\frac{\lambda(t|x)}{1 - \lambda(t|x)}\right) &= \alpha_t + x^\mathsf{T}\beta \\
+&= \ln\left(\frac{\Pr(T=t|T\geq t, x)}{1 - \Pr(T=t|T\geq t, x)}\right) \\
+&= \ln\left(\frac{\Pr(T=t|x)}{\Pr(T>t|x)}\right) \\
+\end{aligned}
+$$
+
+such that parameters represent changes in the conditional log odds ratios (log continuation ratios).
+
+Formally, for a child's vaccination occasion $i=1,\ldots,n$, the model was
+
+$$
+\begin{aligned}
+\ln\left[\frac{\Pr(D_i = d)}{\Pr(D_i > d)}\right] &= \ln\left[\frac{\Pr(Y_{id} = 1)}{\Pr(Y_{id}=0)}\right] \\ 
+&= \eta_{id} \\
+\eta_{id} &= s_{\text{age}_i,d} + x_{\text{arm}_i,d}^\mathsf{T}\beta + \xi_{\text{epoch}_i} + \zeta_{\text{clinic}_i} \\
+s_{\text{age},d} &= \alpha_{\text{age},0} + \alpha_{\text{age},1}d + \textstyle\sum_{m=3}^M \alpha_{\text{age},m} Z_{md},\quad\text{age}=1,\ldots,6 \\
+\beta_{1},\ldots,\beta_{12} &\sim \text{Normal}(0, 1) \\
+\alpha_{\text{age},0},\alpha_{\text{age},1} &\sim \text{Normal}(0, 10^2),\quad\text{age}=1,\ldots,6 \\
+\alpha_{\text{age},3},\ldots,\alpha_{\text{age},M} | \omega_{\text{age}} &\sim \text{Normal}(0, \omega^2_{\text{age}}),\quad\text{age}=1,\ldots,6 \\
+\zeta_{1},\ldots,\zeta_{C} | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
+\xi_{1} &= 0 \\
+\xi_{t} | \tau_{\text{epoch}} &\sim \text{Normal}(\xi_{t-1}, \tau^2_{\text{epoch}}) \\
+\omega_{\text{age}} &\sim \text{Student-t}^+(3, 0, 10^2),\quad\text{age}=1,\ldots,6 \\
+\tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1) \\
+\end{aligned}
+$$
+
+where $x_{\text{arm}, d}$ denotes the time-varying SMS intervention design vector, and $Z$ denotes the penalised spline basis matrix which is constant across all ages.
+
+Due to the computational demand of sampling, these models were estimated by running 8 chains for a reduced total of 500 iterations, with 250 warm-up and 250 sampling, resulting in 2,000 posterior draws per model.
