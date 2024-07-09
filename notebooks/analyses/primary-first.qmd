@@ -557,33 +557,9 @@ p_vax_trends_clinic
 #| label: model
 #| code-summary: Model fit
 # Model ----
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-first.rds"))
-
-  fit_cc <- stanmod$sample(
-    data = standat_log_cc,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit_cc$save_object(file.path(out_mods, "primary-model-first-cc.rds"))
-} else {
-  fit <- readRDS(file.path(out_mods, "primary-model-first.rds"))
-  fit_cc <- readRDS(file.path(out_mods, "primary-model-first-cc.rds"))
-}
+# Model is run in R/analyses/primary/primary-first.R
+fit <- readRDS(file.path(out_mods, "primary-model-first.rds"))
+fit_cc <- readRDS(file.path(out_mods, "primary-model-first-cc.rds"))
 
 # Draws ----
 drws <- as_draws_rvars(fit$draws())
@@ -622,7 +598,7 @@ fit_cc$diagnostic_summary()
 
 ### All first vaccinations
 
-@tbl-posterior-odds-trt-first summarises the conditional posterior odds of on-time vaccination for each SMS combination. The best performing SMS was -14 days + negative framing (1.36 [1.09, 1.71]), however many SMS options were probably effective and there was insufficient precision to differentiate between the effectiveness of SMS messages. Posterior ranks are shwon in @fig-posterior-ranks-arm. 
+@tbl-posterior-odds-trt-first summarises the conditional posterior odds of on-time vaccination for each SMS combination. The best performing SMS was -14 days + positive framing (1.36 [1.08, 1.68]), however many SMS options were probably somehwat effective and there was insufficient precision to differentiate between the effectiveness of SMS messages. Posterior ranks are shwon in @fig-posterior-ranks-arm. 
 
 On-time vaccinations tended to decrease over time (@fig-posterior-summary-clinic-epoch).
 

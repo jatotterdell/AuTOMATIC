@@ -271,7 +271,7 @@ The values for specific timings are not directly comparable with the control gro
 
 This section reports on the primary analysis for on time vaccinations using first vaccination as the index. Posterior summaries for the conditional treatment effects are reported in `\autoref{tbl-posterior-odds-trt-first}`{=latex} and @fig-vax-ontime-odds-arm-age-first. Posterior summaries for the epoch and clinic effects are shown in @fig-vax-ontime-odds-epoch-clinic-first. Marginal posterior predictive summaries are shown in @fig-vax-ontime-postpred-first for each model covariate.
 
-The highest posterior median effects were of -14 days timing with negative framing and 0 days timing with social norm framing, however, all SMS message options were similar in the magnitude of their effect on the log-odds of on-time vaccination. On average, any SMS message resulted in increased odds of on-time vaccination (@fig-vax-ontime-logodds-additive-interaction-first).
+The highest posterior median effects were of -14 days timing with positive framing and 0 days timing with social benefits framing, however, all SMS message options were similar in the magnitude of their effect on the log-odds of on-time vaccination. On average, any SMS message resulted in increased odds of on-time vaccination (@fig-vax-ontime-logodds-additive-interaction-first).
 
 The sample-standardised proportion of on-time vaccinations under each intervention, stratified by age, are shown in 
 
@@ -290,7 +290,6 @@ The sample-standardised proportion of on-time vaccinations under each interventi
 ![Posterior sample standardised proportion of on-time vaccinations by SMS message and age of scheduled vaccination.](/out/primary/figures/vax-ontime-cf-age-first){#fig-vax-ontime-cf-age-first}
 
 ![Posterior difference of standardised proportion of on-time vaccinations by SMS message.](/out/primary/figures/vax-ontime-cf-difference-first){#fig-vax-ontime-cf-difference-first}
-
 
 \clearpage
 
@@ -328,11 +327,6 @@ The 7-day SMS messages had the highest effect on the conditional odds, but these
 
 ![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-first){#fig-vax-tte-odds-epoch-clinic-first}
 
-![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-first.pdf)
-
-![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-first.pdf)
-
-
 \clearpage
 
 #### Contemporaneous with control
@@ -342,11 +336,6 @@ The 7-day SMS messages had the highest effect on the conditional odds, but these
 ![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-first-cc){#fig-vax-tte-odds-arm-first-cc}
 
 ![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-first-cc){#fig-vax-tte-odds-epoch-clinic-first-cc}
-
-![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-first-cc.pdf)
-
-![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-first-cc.pdf)
-
 
 \clearpage
 
@@ -408,7 +397,6 @@ This section reports on the primary analysis for on time vaccinations.
 
 ![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-index.pdf){#fig-vax-ontime-postpred-index}
 
-
 \clearpage
 
 #### Contemporaneous with control
@@ -433,10 +421,6 @@ This section reports on the primary analysis for on time vaccinations.
 
 ![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-index){#fig-vax-tte-odds-epoch-clinic-index}
 
-![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-index){#fig-vax-tte-postpred-age-index}
-
-![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-index){#fig-vax-tte-postpred-age-timing-index}
-
 \clearpage
 
 #### Contemporaneous with control
@@ -446,7 +430,3 @@ This section reports on the primary analysis for on time vaccinations.
 ![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-index-cc){#fig-vax-tte-odds-arm-index-cc}
 
 ![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-index-cc){#fig-vax-tte-odds-epoch-clinic-index-cc}
-
-![Posterior predictive distributions by vaccination age. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-index-cc){#fig-vax-tte-postpred-age-index-cc}
-
-![Posterior predictive distributions by vaccination age and assigned SMS timing. Red circles indicate sample values.](../out/time-to-event/figures/vax-tte-postpred-age-timing-index-cc){#fig-vax-tte-postpred-age-timing-index-cc}
