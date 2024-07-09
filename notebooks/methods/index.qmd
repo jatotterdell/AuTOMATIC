@@ -22,7 +22,7 @@ Y_{i} &\sim \text{Bernoulli}(\pi_i) \\
 \zeta_1,\ldots,\zeta_C | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
 \xi_1 &= 0 \\
 \xi_{t} | \tau_{\text{epoch}} &\sim \text{Normal}(\xi_{t-1}, \tau^2_{\text{epoch}}),\quad t=2,\ldots,T \\
-\tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1) \\
+\tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1)
 \end{aligned}
 $$
 
@@ -30,7 +30,21 @@ The design matrix for treatments and age use orthonormal contrasts. The $\beta_1
 
 To summarise the effect of treatment we report on the change in conditional odds of on-time vaccination relative to the no SMS group for each SMS arm and standardised differences in probability of on-time vaccination.
 
-A limitation of this model is that it assumes homogeneity of SMS intervention effects across all age groups. Due to the nature of the 2-month vaccinations, this assumptions seems inadequate, as the timings of some messages mean that there is no opportunity to affect the vaccination event. The SAP also pre-specified analyses where age-specific intervention effects are estimated.
+The SAP also pre-specified analyses where age-specific intervention effects are estimated. For analysis of age-specifc effects the above model is revised to
+
+$$
+\begin{aligned}
+Y_{i} &\sim \text{Bernoulli}(\pi_i) \\
+\pi_i &= \text{logit}^{-1}(\eta_i) \\
+\eta_i &= x_{\text{arm}_i}^\mathsf{T}\beta_{\text{age}_i} +  + \xi_{\text{epoch}_i} + \zeta_{\text{clinic}_i} \\
+\beta_{\text{age},1} &\sim \text{Normal}(\text{logit}^{-1}(0.8), 2.5^2),\quad\text{age}=1,\ldots,6  \\
+\beta_{\text{age},2},\ldots,\beta_{\text{age},13} &\sim \text{Normal}(0, 1^2),\quad\text{age}=1,\ldots,6 \\
+\zeta_1,\ldots,\zeta_C | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
+\xi_1 &= 0 \\
+\xi_{t} | \tau_{\text{epoch}} &\sim \text{Normal}(\xi_{t-1}, \tau^2_{\text{epoch}}),\quad t=2,\ldots,T \\
+\tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1).
+\end{aligned}
+$$
 
 ### Time to vaccination analyses
 
