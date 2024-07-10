@@ -21,6 +21,7 @@ library(qs)
 library(HRW)
 library(cmdstanr)
 library(posterior)
+library(loo)
 
 # Figures
 library(paletteer)
@@ -95,17 +96,30 @@ dat_cc <- dat_all |>
   ) |>
   mutate(epoch = if_else(epoch > 12, 12, epoch))
 
+# dat_log <- dat |>
+#   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+#   summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+#   rename(age = agegrp)
 dat_log <- dat |>
   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
-  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
-  rename(age = agegrp)
+  rename(y = vax_rec_ot, age = agegrp) |>
+  mutate(n = 1)
 standat_log <- make_stan_data_logistic(dat_log)
+standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
+standat_log_sens3 <- make_stan_data_logistic_sens3(dat_log)
 
+# dat_log_cc <- dat_cc |>
+#   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+#   summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+#   rename(age = agegrp)
 dat_log_cc <- dat_cc |>
   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
-  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
-  rename(age = agegrp)
+  rename(y = vax_rec_ot, age = agegrp) |>
+  mutate(n = 1)
 standat_log_cc <- make_stan_data_logistic(dat_log_cc)
+standat_log_cc_sens2 <- make_stan_data_logistic_sens2(dat_log_cc)
+standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
+
 
 clinic_label <- dat |>
   select(clinic, clinic_id) |>
@@ -415,6 +429,8 @@ drws_cc$lor_age <- drws_cc$lor_age - drws_cc$lor_age[4]
 drws_cc$beta_trt_c <- get_design()$Q %**% drws_cc$beta_trt
 drws_cc$beta_me <- get_design()$Xmain %**% drws_cc$beta_trt_c
 drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
+
+loo_primary <- fit$loo(cores = 12)
 ```
 
 ::: {.callout-note collapse="true"}
@@ -882,6 +898,8 @@ drws_cc <- as_draws_rvars(fit_cc$draws())
 drws_cc$eta <- standat_log_cc$Xdes %**% t(drws_cc$beta_trt)
 drws_cc$lor <- drws_cc$eta - drws_cc$eta[1, ]
 drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
+
+loo_agespec <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -1006,6 +1024,86 @@ p_clinic <- bind_cols(
   scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
 p_or_2 <- p_epoch | p_clinic
 p_or_2
+```
+
+
+# Model Results - Intervention only
+
+```{r}
+#| label: model-intervention-shared
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-index-sens2.rds"))
+fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+drws$eta <- standat_log_sens2$Xdes %**% drws$beta_trt
+drws$lor <- drws$eta - drws$eta[1]
+drws_sub <- resample_draws(drws, ndraws = 500)
+
+# Contemporaneous with controls posterior ----
+drws_cc <- as_draws_rvars(fit_cc$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+drws_cc$eta <- standat_log_cc_sens2$Xdes %**% drws_cc$beta_trt
+drws_cc$lor <- drws_cc$eta - drws_cc$eta[1]
+drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
+
+loo_sens2 <- fit$loo()
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-intervention-shared
+fit$diagnostic_summary()
+fit_cc$diagnostic_summary()
+```
+
+:::
+
+
+# Model Results - Timing only
+
+```{r}
+#| label: model-timing-shared
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-index-sens3.rds"))
+fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc-sens3.rds"))
+
+loo_sens3 <- fit$loo()
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-timing-shared
+fit$diagnostic_summary()
+fit_cc$diagnostic_summary()
+```
+
+:::
+
+# Model comparison - LOO-CV
+
+```{r}
+#| label: model-comparison-loo-cv
+print(
+  loo::loo_compare(
+    list(
+      "Arm-specific" = loo_primary,
+      "Age-specific" = loo_agespec,
+      "Intervention-shared" = loo_sens2,
+      "Timing-shared" = loo_sens3
+    )
+  ),
+  simplify = FALSE,
+  digits = 2
+)
 ```
 
 # Session {.appendix}

@@ -10,14 +10,14 @@ library(ggdist)
 library(gt)
 library(patchwork)
 
-options(mc.cores = 4)
+options(mc.cores = 8)
 readRenviron(".env")
-refit_model <- FALSE
+refit_model <- TRUE
 
 out_figs <- file.path("out", "primary", "figures")
 out_tabs <- file.path("out", "primary", "tables")
 out_mods <- file.path("out", "primary", "models")
-mod_path <- file.path("stan", "middleware", "automatic_lr_model.stan")
+mod_path <- file.path("stan", "primary", "automatic_lr_model.stan")
 
 if (!dir.exists(out_figs)) dir.create(out_figs)
 if (!dir.exists(out_tabs)) dir.create(out_tabs)
@@ -85,19 +85,26 @@ dat_cc <- dat_all |>
   ) |>
   mutate(epoch = if_else(epoch > 12, 12, epoch))
 
-
+# dat_log <- dat |>
+#   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+#   summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+#   rename(age = agegrp)
 dat_log <- dat |>
   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
-  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
-  rename(age = agegrp)
+  rename(y = vax_rec_ot, age = agegrp) |>
+  mutate(n = 1)
 standat_log <- make_stan_data_logistic(dat_log)
 standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
 standat_log_sens3 <- make_stan_data_logistic_sens3(dat_log)
 
+# dat_log_cc <- dat_cc |>
+#   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+#   summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+#   rename(age = agegrp)
 dat_log_cc <- dat_cc |>
   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
-  summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
-  rename(age = agegrp)
+  rename(y = vax_rec_ot, age = agegrp) |>
+  mutate(n = 1)
 standat_log_cc <- make_stan_data_logistic(dat_log_cc)
 standat_log_cc_sens2 <- make_stan_data_logistic_sens2(dat_log_cc)
 standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
@@ -182,7 +189,7 @@ if (refit_model) {
 
 # Age-varying treatment effect ----
 if (refit_model) {
-  age_mod_pth <- file.path("stan", "automatic_lr_age_model.stan")
+  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
   stanmod <- cmdstan_model(age_mod_pth)
   fit <- stanmod$sample(
     data = standat_log,
