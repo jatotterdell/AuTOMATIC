@@ -41,7 +41,24 @@ At times, there are manual fixes to records.
 The purpose of `R/data/data-middleware.R` is to run the data processing, as it was performed on the middleware, on the final raw data.
 This will be used as a point of reference for any revised data processing which addresses data issues thay may have been handled differently in the middleware.
 
+The dataset used for analyses is derived in `R/data/data-analysis.R`.
+
 See [data issues](notebooks/data-issues.qmd) for examples of the kinds of problems which occur in the data and how they have been addressed in preparation for the analyses.
+
+## Modelling
+
+Analyses use Bayesian models. Scripts which run the analyses are in `R/analyses/primary` (for the binary on-time vaccination outcome) and `R/analyses/time-to-event` (for the secondary time-to-event outcome). These are barebones scripts which are used only to generate posterior samples and store those samples. Some of the models are very time consuming to run (in particular the time-to-event analyses).
+
+## Notebooks
+
+Some expository data checks are reported in `notebooks/data`.
+Descriptive summaries and model results are reported in various notebooks in `notebooks/analyses`.
+
+## Results
+
+The most detailed results of the data analyses will be on the analysis site pages [available here](https://pages.github.sydney.edu.au/jtot3728/AuTOMATIC/).
+This is to keep track of all exploratory analyses and model criticism.
+The most relevant details will be presented in a separate report `reports/automatic-results.qmd`.
 
 ## Detail
 
@@ -64,11 +81,8 @@ For reference, the intervention mapping is
 
 where the messages are:
 
-- 1, 5, 9 - positive
-- 2, 6, 10 - negative
-- 3, 7, 11 - neutral
+- 1, 5, 9 - neutral
+- 2, 6, 10 - positive
+- 3, 7, 11 - negative
 - 4, 8, 12 - social norm
 
-## Results
-
-The most detailed results of the data analyses will be on the analysis site pages [available here](https://pages.github.sydney.edu.au/jtot3728/AuTOMATIC/)
