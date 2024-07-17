@@ -26,7 +26,7 @@ dat_trans <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs")
 dat_analysis <- dat_trans |>
   select(
     parent_id, child_id, clinic_id, rand, ctrl,
-    age, date_vax_due, date_vax_rec, date_sms_due, date_sms_rec,
+    age, date_vax_due, date_vax_rec, vax_name_rec, date_sms_due, date_sms_rec,
     tt_vax, tt_vax_cens, tt_sms, tt_sms_vax, vax_rec, vax_rec_ot, vax_rec_ot_alt
   ) |>
   filter(!is.na(age)) |>

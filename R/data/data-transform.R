@@ -119,6 +119,10 @@ dat <- raw_data |>
       # Otherwise should be in subsequent row
       TRUE ~ lead(date_of_vaccination_administration),
     )),
+    vax_name_rec = case_when(
+      date_of_vaccination_administration == lead(date_of_vaccination_administration) ~ NA_character_,
+      TRUE ~ lead(product_name_of_vaccine_administered)
+    ),
     date_sms_due = date(expected_date_sms_sent),
     date_sms_rec = date(case_when(
       # Sometimes actual row lines up with expected row
@@ -153,6 +157,14 @@ dat <- dat |>
         between(date_of_vaccination_administration, date_vaccine_due - 28, date_vaccine_due + 28),
       date_of_vaccination_administration,
       date_vax_rec
+    ),
+    vax_name_rec = if_else(
+      age == 2 &
+        !is.na(date_of_vaccination_administration) &
+        is.na(date_vax_rec) &
+        between(date_of_vaccination_administration, date_vaccine_due - 28, date_vaccine_due + 28),
+      product_name_of_vaccine_administered,
+      vax_name_rec
     )
   )
 
