@@ -282,7 +282,7 @@ tab <- table_by_age_arm_timing(dat)
 tab_out <- tab |>
   as_latex() |>
   gsub(r"(\\toprule)", paste(
-    r"(\\caption{On-time first vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.}\\)",
+    r"(\\caption{On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.}\\)",
     r"(\\label{tbl-vax-ontime-timing-index})",
     r"(\\endfirsthead\\endhead)",
     r"(\\toprule)",
@@ -382,33 +382,8 @@ p_vax_trends_clinic
 #| label: model
 #| code-summary: Model fit
 # Model ----
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit$save_object(file.path(out_mods, "primary-model-index.rds"))
-
-  fit_cc <- stanmod$sample(
-    data = standat_log_cc,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc.rds"))
-} else {
-  fit <- readRDS(file.path(out_mods, "primary-model-index.rds"))
-  fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc.rds"))
-}
+fit <- readRDS(file.path(out_mods, "primary-model-index.rds"))
+fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc.rds"))
 
 # Draws ----
 drws <- as_draws_rvars(fit$draws())
@@ -726,7 +701,7 @@ p_params
 
 ## Standardised comparison
 
-### All first vaccinations
+### All index vaccinations
 
 ```{r}
 #| label: fig-standardised-on-time-vaccination
@@ -765,6 +740,29 @@ p_cf
 ```
 
 ```{r}
+#| label: fig-standardised-on-time-vaccination-diff-age
+#| fig-cap: Difference in age-specific standardised probability of on time vaccinations by study arm relative to no SMS.
+dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  arrange(age, arm) |>
+  mutate(dif = cf - cf[1], .by = age) |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  left_join(age_label, by = c("age" = "agegrp")) |>
+  ggplot(aes(y = frm_fac, xdist = dif)) +
+  ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval(point_size = 1.5) +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(
+    x = "Difference in standardised proportion\nof on-time vaccination",
+    y = "SMS message timing/framing"
+  ) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+```
+
+```{r}
 #| label: fig-standardised-on-time-vaccination-diff
 #| fig-cap: Difference in standardised probability of on time vaccinations by study arm relative to no SMS.
 p_cf <- dat_log_cf |>
@@ -797,7 +795,7 @@ p_cf
 
 ## Posterior predictive summaries
 
-### All first vaccinations
+### All index vaccinations
 
 ```{r}
 #| label: fig-posterior-predictive-summary-model-terms
@@ -842,7 +840,7 @@ ppc |>
   scale_y_continuous("Arm", breaks = 0:12)
 ```
 
-### First vaccinations contemporaneous with control
+### Index vaccinations contemporaneous with control
 
 ```{r}
 #| label: fig-posterior-predictive-summary-model-terms-cc
@@ -914,7 +912,7 @@ fit_cc$diagnostic_summary()
 
 :::
 
-## All first vaccinations
+## All index vaccinations
 
 ### Parameter summaries
 
@@ -970,7 +968,7 @@ p_or_2 <- p_epoch | p_clinic
 p_or_2
 ```
 
-## First vaccinations contemporaneous with control
+## Index vaccinations contemporaneous with control
 
 ### Parameter summaries
 

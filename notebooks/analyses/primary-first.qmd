@@ -1039,7 +1039,7 @@ dat_log_cf |>
   left_join(age_label, by = c("age" = "agegrp")) |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   labs(
     x = "Difference in standardised proportion\nof on-time vaccination",
