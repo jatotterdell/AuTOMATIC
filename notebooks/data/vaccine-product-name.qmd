@@ -1,0 +1,151 @@
+---
+title: Vaccine Product Name
+description: |
+  In the processing no use has been made of the vaccine product name field.
+  The reason that this field has not been used is that the system
+  uses a dropdown box field where only one vaccine can be selected.
+  Multiple  vaccines may be given at a visit, and the one vaccine
+  which is selected may not reflect all vaccines given. 
+
+  The purpose of this script is to investigate the vaccine product name field.
+---
+
+```{r}
+#| label: setup
+#| code-summary: Session setup
+# Setup ----
+library(tidyverse)
+library(qs)
+
+# Models
+library(HRW)
+library(cmdstanr)
+library(posterior)
+library(loo)
+
+# Figures
+library(paletteer)
+library(ggdist)
+library(ggh4x)
+library(patchwork)
+
+# Tables
+library(gt)
+
+options(mc.cores = 12)
+readRenviron(".env")
+refit_model <- FALSE
+
+out_figs <- file.path("out", "primary", "figures")
+out_tabs <- file.path("out", "primary", "tables")
+out_mods <- file.path("out", "primary", "models")
+mod_path <- file.path("stan", "middleware", "automatic_lr_model.stan")
+
+if (!dir.exists(out_figs)) dir.create(out_figs)
+if (!dir.exists(out_tabs)) dir.create(out_tabs)
+if (!dir.exists(out_mods)) dir.create(out_mods)
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = "Libertinus Serif"
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+
+# Functions ----
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+```
+
+```{r}
+#| label: data
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+dat_first <- dat_all |> filter(vax_first)
+dat_index <- dat_all |> filter(vax_index)
+```
+
+## Vaccine product name
+
+### First Vaccinations
+
+```{r}
+dat_first |>
+  count(tolower(vax_name_rec))
+```
+
+```{r}
+dat_first |>
+  count(tolower(vax_name_rec)) |>
+  arrange(desc(n))
+```
+
+```{r}
+#| label: fig-first
+#| fig-cap: Most common vaccine product names for first vaccinations.
+dat_first |>
+  count(vax_name_rec = tolower(vax_name_rec)) |>
+  arrange(desc(n)) |>
+  mutate(
+    vax_name_rec = fct_inorder(vax_name_rec)
+  ) |>
+  ggplot(aes(vax_name_rec, n)) +
+  geom_col() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+### Index vaccinations
+
+```{r}
+#| label: fig-index
+#| fig-cap: Most common vaccine product names for index vaccinations.
+dat_index |>
+  count(vax_name_rec = tolower(vax_name_rec)) |>
+  arrange(desc(n)) |>
+  mutate(
+    vax_name_rec = fct_inorder(vax_name_rec)
+  ) |>
+  ggplot(aes(vax_name_rec, n)) +
+  geom_col() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+### All vaccinations
+
+```{r}
+#| label: fig-all
+#| fig-cap: Most common vaccine product names for all vaccinations.
+dat_all |>
+  count(vax_name_rec = tolower(vax_name_rec)) |>
+  arrange(desc(n)) |>
+  mutate(
+    vax_name_rec = fct_inorder(vax_name_rec)
+  ) |>
+  ggplot(aes(vax_name_rec, n)) +
+  geom_col() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## Age-specific
+
+```{r}
+#| label: fig-all-age
+#| fig-cap: Most common vaccine product names for all vaccinations by age.
+pdat <- dat_all |>
+  count(vax_name_rec = tolower(vax_name_rec), age) |>
+  arrange(desc(n), .by = age) |>
+  mutate(
+    ord = fct_inorder(interaction(age, vax_name_rec, drop = TRUE))
+  )
+pdat |>
+  ggplot(aes(reorder(ord, n, decreasing = TRUE), n)) +
+  facet_wrap(~age, scales = "free") +
+  geom_col() +
+  scale_x_discrete("Product name", breaks = pdat$ord, labels = gsub("^.*\\.", "", pdat$ord)) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
