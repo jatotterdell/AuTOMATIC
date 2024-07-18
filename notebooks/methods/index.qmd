@@ -28,7 +28,19 @@ $$
 
 The design matrix for treatments and age use orthonormal contrasts. The $\beta_1$ parameter corresponds to the log-odds of on-time vaccination in the no SMS group, and $\beta_2$ to the average effect of SMS intervention giving equal weight to all message options.
 
-To summarise the effect of treatment we report on the change in conditional odds of on-time vaccination relative to the no SMS group for each SMS arm and standardised differences in probability of on-time vaccination.
+To summarise the effect of treatment we report on the change in conditional odds of on-time vaccination relative to the no SMS group for each SMS arm and standardised differences in probability of on-time vaccination. The conditional odds of on-time vaccination is 
+
+$$
+\exp((x_a^\mathsf{T} - x_0^\mathsf{T})\beta).
+$$
+
+Standardised differences in probability of on-time vaccination are (relative to no SMS)
+
+$$
+n^{-1}\sum_{i=1}^n \left[\widehat{\Pr}(Y=1|X=x_i,A=a)-\widehat{\Pr}(Y=1|X=x_i,A=0)\right]
+$$
+
+where $X$ denotes baseline covariates included in the model, $A$ denotes the assigned SMS intervention, and $\widehat{\Pr}(\cdot)$ model predicted probabilities.
 
 The SAP also pre-specified analyses where age-specific intervention effects are estimated. For analysis of age-specifc effects the above model is revised to
 
@@ -110,3 +122,5 @@ $$
 where $x_{\text{arm}, d}$ denotes the time-varying SMS intervention design vector, and $Z$ denotes the penalised spline basis matrix which is constant across all ages.
 
 Due to the computational demand of sampling, these models were estimated by running 8 chains for a reduced total of 500 iterations, with 250 warm-up and 250 sampling, resulting in 2,000 posterior draws per model.
+
+Again, to summarise the effect of treatment we report on the change in conditional odds of vaccination relative to the no SMS group for each SMS arm and standardised differences in probability of vaccination by time $t$.
