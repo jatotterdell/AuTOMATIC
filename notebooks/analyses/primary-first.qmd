@@ -205,11 +205,12 @@ p_enrol_age
 #| fig-cap: Total number of first vaccinations by age group.
 dat |>
   summarise(n = n(), .by = age) |>
+  mutate(p = n / sum(n)) |>
   arrange(age) |>
   mutate(age = factor(age)) |>
-  ggplot(aes(age, n)) +
+  ggplot(aes(age, p)) +
   geom_col() +
-  labs(x = "Age (months)", y = "Count")
+  labs(x = "Age (months)", y = "Proportion")
 ```
 
 ```{r}
@@ -885,6 +886,8 @@ p_cf
 ```{r}
 #| label: fig-standardised-on-time-vaccination-diff-age
 #| fig-cap: Difference in age-specific standardised probability of on time vaccinations by study arm relative to no SMS.
+#| fig-height: 3
+#| fig-width: 6
 dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
   pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
@@ -893,6 +896,7 @@ dat_log_cf |>
   mutate(arm = as.numeric(arm)) |>
   left_join(arm_labels, by = "arm") |>
   left_join(age_label, by = c("age" = "agegrp")) |>
+  filter(arm != 0) |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
   stat_pointinterval(point_size = 1.5) +
@@ -916,7 +920,7 @@ p_cf <- dat_log_cf |>
   left_join(arm_labels, by = "arm") |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   labs(
     x = "Difference in standardised proportion\nof on-time vaccination",
@@ -1218,7 +1222,7 @@ p_cf <- dat_log_cf |>
   left_join(arm_labels, by = "arm") |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   labs(
     x = "Difference in standardised proportion\nof on-time vaccination",
@@ -1479,7 +1483,7 @@ dat_log_cf |>
   filter(arm != 0) |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   labs(
     x = "Difference in standardised proportion\nof on-time vaccination",
@@ -1500,7 +1504,7 @@ p_cf <- dat_log_cf |>
   left_join(arm_labels, by = "arm") |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   labs(
     x = "Difference in standardised proportion\nof on-time vaccination",
