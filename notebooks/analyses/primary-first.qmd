@@ -837,10 +837,12 @@ ggplot(rank_dat_long, aes(x = rank_num, y = mean(value))) +
 #| fig-cap: Standardised probability of on time vaccinations by study arm.
 cf_prediction <- function(drws, standat, arm) {
   eta <- with(drws, {
-    standat$Xdes[rep(arm, standat$N), ] %*% beta_trt +
-    standat$Wdes[standat$age, ] %*% beta_age
-      gamma_clinic[standat$clinic] + 
-      gamma_epoch[standat$epoch]
+    drop(
+      standat$Xdes[rep(arm, standat$N), ] %**% beta_trt +
+        standat$Wdes[standat$age, ] %**% beta_age +
+        gamma_clinic[standat$clinic] +
+        gamma_epoch[standat$epoch]
+    )
   })
   p <- rfun(plogis)(eta)
   yppc <- rfun(rbinom)(standat$N, standat$n, p)
