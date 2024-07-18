@@ -467,6 +467,8 @@ parent_counts |>
 
 # Model
 
+Understand why effects reduce when all vaccinations considered.
+
 ```{r}
 #| label: model
 fit <- readRDS(file.path(out_mods, "primary-model-all.rds"))

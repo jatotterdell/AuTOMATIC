@@ -162,7 +162,9 @@ epoch_label_cc <- dat_cc |>
 
 # Descriptive
 
-## Enrolment
+## Due dates and vaccination ages
+
+Most of the first vaccinations were for either 2 month or 48 month vaccinations.
 
 ```{r}
 #| label: fig-enrolments
@@ -196,6 +198,18 @@ ggsave(
   width = 6
 )
 p_enrol_age
+```
+
+```{r}
+#| label: fig-first-vax-age
+#| fig-cap: Total number of first vaccinations by age group.
+dat |>
+  summarise(n = n(), .by = age) |>
+  arrange(age) |>
+  mutate(age = factor(age)) |>
+  ggplot(aes(age, n)) +
+  geom_col() +
+  labs(x = "Age (months)", y = "Count")
 ```
 
 ```{r}
@@ -611,9 +625,10 @@ fit_cc$diagnostic_summary()
 
 :::
 
-## Parameters summaries
+## All first vaccinations
 
-### All first vaccinations
+### Parameters summaries
+
 
 @tbl-posterior-odds-trt-first and @fig-posterior-summary-arm-age summarises the conditional posterior odds ratios of on-time vaccination for each SMS combination relative to no SMS. The best performing SMS was -14 days + positive framing, however many SMS options were probably somehwat effective and there was insufficient precision to differentiate between the effectiveness of SMS messages. 
 
@@ -812,7 +827,160 @@ ggplot(rank_dat_long, aes(x = rank_num, y = mean(value))) +
   labs(x = "Rank (1 - best, 13 - worst)", y = "Marginal probability of rank")
 ```
 
-### First vaccinations contemporaneous with control
+
+### Standardised comparison
+
+@fig-standardised-on-time-vaccination-age reports posterior standardised differences for the probability of on-time vaccination, with standardisation to the observed trial sample. For example, hypothetically, if all participants had have been assigned to no SMS we might expect about 0.48 of 12-month vaccinations to have occurred on time, whereas if all participants had been assigned to positive -14 days SMS we might expect about 0.55 of 12-month vaccinations to have occurred on time.
+
+```{r}
+#| label: fig-standardised-on-time-vaccination-age
+#| fig-cap: Standardised probability of on time vaccinations by study arm.
+cf_prediction <- function(drws, standat, arm) {
+  eta <- with(drws, {
+    standat$Xdes[rep(arm, standat$N), ] %*% beta_trt +
+    standat$Wdes[standat$age, ] %*% beta_age
+      gamma_clinic[standat$clinic] + 
+      gamma_epoch[standat$epoch]
+  })
+  p <- rfun(plogis)(eta)
+  yppc <- rfun(rbinom)(standat$N, standat$n, p)
+  return(p)
+}
+
+res <- sapply(1:13, \(x) cf_prediction(drws_sub, standat_log, x))
+names(res) <- paste0("arm_", arm_labels$arm)
+res <- as_tibble(res)
+dat_log_cf <- bind_cols(dat_log, res)
+
+d_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  left_join(age_label, by = c("age" = "agegrp"))
+p_cf <- d_cf |>
+  ggplot(aes(xdist = cf, y = frm_fac)) +
+  facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval(point_size = 1.5) +
+  labs(
+    x = "Standardised (to sample) proportion vaccinated on-time",
+    y = "SMS message timing/framing"
+  ) +
+  scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-age-first.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+p_cf
+```
+
+```{r}
+#| label: fig-standardised-on-time-vaccination-diff-age
+#| fig-cap: Difference in age-specific standardised probability of on time vaccinations by study arm relative to no SMS.
+dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  arrange(age, arm) |>
+  mutate(dif = cf - cf[1], .by = age) |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  left_join(age_label, by = c("age" = "agegrp")) |>
+  ggplot(aes(y = frm_fac, xdist = dif)) +
+  ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval(point_size = 1.5) +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(
+    x = "Difference in standardised proportion\nof on-time vaccination",
+    y = "SMS message timing/framing"
+  ) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+```
+
+```{r}
+#| label: fig-standardised-on-time-vaccination-diff
+#| fig-cap: Difference in overall standardised probability of on time vaccinations by study arm relative to no SMS.
+p_cf <- dat_log_cf |>
+  summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
+  pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
+  mutate(dif = cf - cf[1]) |>
+  mutate(arm = as.numeric(arm)) |>
+  left_join(arm_labels, by = "arm") |>
+  ggplot(aes(y = frm_fac, xdist = dif)) +
+  ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
+  stat_pointinterval() +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(
+    x = "Difference in standardised proportion\nof on-time vaccination",
+    y = "SMS message timing/framing"
+  ) +
+  scale_y_discrete(limits = rev) +
+  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+ggsave(
+  file.path(out_figs, "vax-ontime-cf-difference-first.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 3
+)
+p_cf
+```
+
+### Posterior predictive
+
+```{r}
+#| label: fig-posterior-predictive-summary-model-terms
+#| fig-cap: Posterior predictive summary for model terms.
+yppc <- posterior_predict(drws_sub, standat_log)
+ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
+  mutate(
+    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
+    age = factor(age, labels = age_label$age_lab),
+    clinic = fct_rev(factor(clinic, labels = clinic_label$clinic_lab)),
+    epoch = factor(epoch, label = epoch_label$epoch_lab)
+  )
+p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
+p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
+p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
+p4 <- ppc_plot(ppc_dat, clinic) + labs(y = "Clinic")
+g1 <- (p1 | p2) +
+  plot_layout(guides = "collect")
+g2 <- (p3 | p4) +
+  plot_layout(guides = "collect")
+g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
+ggsave(
+  file.path(out_figs, "vax-ontime-postpred-first.pdf"),
+  g,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 5,
+  width = 6
+)
+g
+```
+
+```{r}
+#| label: fig-posterior-predictive-age-arm
+#| fig-cap: Posterior predictive summary by arm and age cells.
+ppc <- ppc_summary(ppc_dat, age, arm)
+ppc |>
+  ggplot(aes(xdist = p_ppc, y = arm)) +
+  facet_wrap(~age) +
+  stat_interval() +
+  geom_point(aes(x = p), colour = "red", shape = 21, size = 3) +
+  scale_y_continuous("Arm", breaks = 0:12)
+```
+
+## First vaccinations contemporaneous with control
+
+### Parameter Summaries
 
 Here attention is restricted to the subset of first vaccinations which were concurrent with the availability of the control group.
 
@@ -984,19 +1152,15 @@ ggplot(rank_dat_long, aes(x = rank_num, y = mean(value))) +
   labs(x = "Rank (1 - best, 13 - worst)", y = "Marginal probability of rank")
 ```
 
-## Standardised comparison
-
-### All first vaccinations
-
-@fig-standardised-on-time-vaccination-age reports posterior standardised differences for the probability of on-time vaccination, with standardisation to the observed trial sample. For example, hypothetically, if all participants had have been assigned to no SMS we might expect about 0.48 of 12-month vaccinations to have occurred on time, whereas if all participants had been assigned to positive -14 days SMS we might expect about 0.55 of 12-month vaccinations to have occurred on time.
+### Standardised comparison
 
 ```{r}
-#| label: fig-standardised-on-time-vaccination-age
+#| label: fig-standardised-on-time-vaccination-age-cc
 #| fig-cap: Standardised probability of on time vaccinations by study arm.
-res <- sapply(1:13, \(x) cf_prediction(drws_sub, x))
+res <- sapply(1:13, \(x) cf_prediction(drws_cc_sub, standat_log_cc, x))
 names(res) <- paste0("arm_", arm_labels$arm)
 res <- as_tibble(res)
-dat_log_cf <- bind_cols(dat_log, res)
+dat_log_cf <- bind_cols(dat_log_cc, res)
 
 d_cf <- dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
@@ -1015,19 +1179,11 @@ p_cf <- d_cf |>
   scale_x_continuous(breaks = seq(0, 1, by = 0.05)) +
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-ggsave(
-  file.path(out_figs, "vax-ontime-cf-age-first.pdf"),
-  p_cf,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 6
-)
 p_cf
 ```
 
 ```{r}
-#| label: fig-standardised-on-time-vaccination-diff-age
+#| label: fig-standardised-on-time-vaccination-diff-age-cc
 #| fig-cap: Difference in age-specific standardised probability of on time vaccinations by study arm relative to no SMS.
 dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
@@ -1050,7 +1206,7 @@ dat_log_cf |>
 ```
 
 ```{r}
-#| label: fig-standardised-on-time-vaccination-diff
+#| label: fig-standardised-on-time-vaccination-diff-cc
 #| fig-cap: Difference in overall standardised probability of on time vaccinations by study arm relative to no SMS.
 p_cf <- dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
@@ -1068,66 +1224,10 @@ p_cf <- dat_log_cf |>
   ) +
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-ggsave(
-  file.path(out_figs, "vax-ontime-cf-difference-first.pdf"),
-  p_cf,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 4,
-  width = 3
-)
 p_cf
 ```
 
-
-## Posterior predictive summaries
-
-### All first vaccinations
-
-```{r}
-#| label: fig-posterior-predictive-summary-model-terms
-#| fig-cap: Posterior predictive summary for model terms.
-yppc <- posterior_predict(drws_sub, standat_log)
-ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
-  mutate(
-    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
-    age = factor(age, labels = age_label$age_lab),
-    clinic = fct_rev(factor(clinic, labels = clinic_label$clinic_lab)),
-    epoch = factor(epoch, label = epoch_label$epoch_lab)
-  )
-p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
-p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
-p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
-p4 <- ppc_plot(ppc_dat, clinic) + labs(y = "Clinic")
-g1 <- (p1 | p2) +
-  plot_layout(guides = "collect")
-g2 <- (p3 | p4) +
-  plot_layout(guides = "collect")
-g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
-ggsave(
-  file.path(out_figs, "vax-ontime-postpred-first.pdf"),
-  g,
-  device = cairo_pdf,
-  dpi = 144,
-  height = 5,
-  width = 6
-)
-g
-```
-
-```{r}
-#| label: fig-posterior-predictive-age-arm
-#| fig-cap: Posterior predictive summary by arm and age cells.
-ppc <- ppc_summary(ppc_dat, age, arm)
-ppc |>
-  ggplot(aes(xdist = p_ppc, y = arm)) +
-  facet_wrap(~age) +
-  stat_interval() +
-  geom_point(aes(x = p), colour = "red", shape = 21, size = 3) +
-  scale_y_continuous("Arm", breaks = 0:12)
-```
-
-### First vaccinations contemporaneous with control
+### Posterior predictive summaries
 
 ```{r}
 #| label: fig-posterior-predictive-summary-model-terms-cc
@@ -1305,8 +1405,22 @@ ppc |>
   labs(x = "Proportion with on-time vaccination.")
 ```
 
-### Standardised comparison
+```{r}
+#| label: fig-posterior-predictive-epoch-arm-age-specific
+#| fig-cap: Posterior predictive summary by arm and age cells.
+#| fig-height: 8
+#| fig-width: 6
+ppc <- ppc_summary(ppc_dat, epoch, arm)
+ppc |>
+  ggplot(aes(xdist = p_ppc, y = epoch)) +
+  facet_wrap(~arm) +
+  stat_interval() +
+  geom_point(aes(x = p), colour = "red", shape = 21, size = 3) +
+  # scale_y_continuous("Arm", breaks = 0:12) +
+  labs(x = "Proportion with on-time vaccination.")
+```
 
+### Standardised comparison
 
 ```{r}
 #| label: fig-standardised-on-time-vaccination-age-age-specific
@@ -1314,7 +1428,7 @@ ppc |>
 cf_prediction <- function(drws, standat, arm) {
   eta <- with(drws, {
     rfun(rowSums)(standat$Xdes[rep(arm, standat$N), ] * beta_trt[standat$age, ]) +
-      gamma_clinic[standat_log$clinic] + gamma_epoch[standat_log$epoch]
+      gamma_clinic[standat$clinic] + gamma_epoch[standat$epoch]
   })
   p <- rfun(plogis)(eta)
   yppc <- rfun(rbinom)(standat$N, standat$n, p)
@@ -1350,6 +1464,8 @@ p_cf
 ```{r}
 #| label: fig-standardised-on-time-vaccination-diff-age-age-varying
 #| fig-cap: Difference in age-specific standardised probability of on time vaccinations by study arm relative to no SMS.
+#| fig-height: 3
+#| fig-width: 6
 dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
   pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
@@ -1358,6 +1474,7 @@ dat_log_cf |>
   mutate(arm = as.numeric(arm)) |>
   left_join(arm_labels, by = "arm") |>
   left_join(age_label, by = c("age" = "agegrp")) |>
+  filter(arm != 0) |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
   stat_pointinterval() +
@@ -1454,16 +1571,6 @@ p_or_2
 ```{r}
 #| label: fig-posterior-predictive-summary-model-terms-age-specific-cc
 #| fig-cap: Posterior predictive summary for model terms.
-posterior_predict <- function(drws, standat) {
-  eta <- with(drws, {
-    rfun(rowSums)(standat$Xdes[standat$arm, ] * beta_trt[standat$age, ]) +
-      gamma_clinic[standat$clinic] + gamma_epoch[standat$epoch]
-  })
-  p <- rfun(plogis)(eta)
-  yppc <- rfun(rbinom)(length(standat$n), standat$n, p)
-  return(yppc)
-}
-
 yppc <- posterior_predict(drws_cc_sub, standat_log_cc)
 ppc_dat <- bind_cols(dat_log_cc, tibble(yppc = yppc)) |>
   mutate(
