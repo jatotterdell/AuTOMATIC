@@ -235,7 +235,4 @@ if (refit_model) {
   )
   fit_cc$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-cc.rds"))
   saveRDS(dd_cc, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-data.rds"))
-} else {
-  fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"))
-  fit_cc <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-cc.rds"))
 }

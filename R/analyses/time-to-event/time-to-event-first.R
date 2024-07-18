@@ -171,136 +171,6 @@ epoch_label_cc <- dat_cc |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 
 
-# Empirical time-to-event estimates ----
-
-## Arm ----
-timings <- data.frame(
-  Timing = c(1, 2, 3),
-  day = c(-14, 0, 7)
-)
-lifetable_arm <- dat_tte |>
-  group_by(arm, framing, timing, time) |>
-  summarise(n = sum(n), y = sum(y), .groups = "drop") |>
-  group_by(Arm = arm, Framing = framing, Timing = timing) |>
-  mutate(
-    Hazard = y / n,
-    Survival = cumprod(1 - Hazard),
-    Probability = Hazard * lag(Survival, default = 1)
-  ) |>
-  pivot_longer(Hazard:Probability) |>
-  ungroup()
-lifetable_arm_all <- lifetable_arm |>
-  mutate(
-    grp = Arm,
-    ctrl = factor(if_else(Arm == 0, 1, 0)),
-    Arm = NULL, Framing = NULL, Timing = NULL
-  )
-lifetable_arm |>
-  filter(name == "Survival", Arm > 0) |>
-  ggplot(aes(time, 1 - value)) +
-  facet_grid(Framing ~ Timing, scales = "free_y", labeller = label_both) +
-  geom_line(
-    data = lifetable_arm_all |>
-      filter(name == "Survival", ctrl == 0),
-    aes(group = grp), colour = "grey75"
-  ) +
-  geom_line(
-    data = lifetable_arm_all |>
-      filter(name == "Survival", ctrl == 1),
-    aes(group = grp), colour = "red", linetype = 2
-  ) +
-  geom_line() +
-  geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
-  labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated") +
-  scale_x_continuous(breaks = seq(-28, 28, 7)) +
-  theme(
-    strip.background = element_blank(),
-    strip.placement = "outside"
-  )
-
-## Age ----
-lifetable_arm_age <- dat_tte |>
-  group_by(age, arm, framing, timing, time) |>
-  summarise(n = sum(n), y = sum(y), .groups = "drop") |>
-  group_by(Age = age, Arm = arm, Framing = framing, Timing = timing) |>
-  mutate(
-    Hazard = y / n,
-    Survival = cumprod(1 - Hazard),
-    Probability = Hazard * lag(Survival, default = 1)
-  ) |>
-  pivot_longer(Hazard:Probability) |>
-  ungroup()
-lifetable_arm_age_all <- lifetable_arm_age |>
-  mutate(
-    grp = Arm,
-    ctrl = factor(if_else(Arm == 0, 1, 0)),
-    Arm = NULL, Framing = NULL, Timing = NULL
-  )
-lifetable_arm_age |>
-  filter(name == "Survival", Arm > 0) |>
-  ggplot(aes(time, 1 - value)) +
-  facet_grid(Framing + Timing ~ Age, scales = "free_y", labeller = label_both) +
-  geom_line(
-    data = lifetable_arm_age_all |>
-      filter(name == "Survival", ctrl == 0),
-    aes(group = grp), colour = "grey75"
-  ) +
-  geom_line(
-    data = lifetable_arm_age_all |>
-      filter(name == "Survival", ctrl == 1),
-    aes(group = grp), colour = "red", linetype = 2
-  ) +
-  geom_line() +
-  geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
-  labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated") +
-  scale_x_continuous(breaks = seq(-28, 28, 7)) +
-  theme(
-    strip.background = element_blank(),
-    strip.placement = "outside"
-  )
-
-
-lifetable_arm_age <- dat_tte |>
-  group_by(age, timing, time) |>
-  summarise(n = sum(n), y = sum(y), .groups = "drop") |>
-  group_by(Age = age, Timing = timing) |>
-  mutate(
-    Hazard = y / n,
-    Survival = cumprod(1 - Hazard),
-    Probability = Hazard * lag(Survival, default = 1)
-  ) |>
-  pivot_longer(Hazard:Probability) |>
-  ungroup()
-lifetable_arm_age_all <- lifetable_arm_age |>
-  mutate(
-    grp = Timing,
-    ctrl = factor(if_else(Timing == 0, 1, 0)),
-    Timing = NULL
-  )
-lifetable_arm_age |>
-  filter(name == "Survival", Timing > 0) |>
-  ggplot(aes(time, 1 - value)) +
-  facet_grid(Timing ~ Age, scales = "free_y", labeller = label_both) +
-  geom_line(
-    data = lifetable_arm_age_all |>
-      filter(name == "Survival", ctrl == 0),
-    aes(group = grp), colour = "grey75"
-  ) +
-  geom_line(
-    data = lifetable_arm_age_all |>
-      filter(name == "Survival", ctrl == 1),
-    colour = "red", linetype = 2
-  ) +
-  geom_line() +
-  geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
-  labs(x = "Days (relative to due date)", y = "Cumulative proportion vaccinated") +
-  scale_x_continuous(breaks = seq(-28, 28, 7)) +
-  theme(
-    strip.background = element_blank(),
-    strip.placement = "outside"
-  )
-
-
 # Model sampling ----
 
 make_model_3_data <- function(dat, tt_seq, k) {
@@ -442,11 +312,8 @@ make_model_3_data2 <- function(dat, tte_seq, k) {
 dd <- make_model_3_data(dat_tte, tte_seq, 10)
 dd_cc <- make_model_3_data(dat_tte_cc, tte_seq, 10)
 
-# dd <- make_model_3_data2(dat_tte, tte_seq, 10)
-
 if (refit_model) {
   stanmod <- cmdstan_model(file.path("stan", "secondary-tte-model-age.stan"))
-  # stanmod <- cmdstan_model(file.path("stan", "secondary-tte-model-age2.stan"))
 
   fit <- stanmod$sample(
     data = dd,
@@ -473,7 +340,4 @@ if (refit_model) {
   )
   fit_cc$save_object(file.path(out_mods, "secondary-tte-model-age-specific-first-cc.rds"))
   saveRDS(dd_cc, file.path(out_mods, "secondary-tte-model-age-specific-first-cc-data.rds"))
-} else {
-  fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-first.rds"))
-  fit_cc <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-first-cc.rds"))
 }

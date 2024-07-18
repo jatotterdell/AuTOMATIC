@@ -1,8 +1,4 @@
-# This is the pre-specified model which assumes a shared baseline function
-# Upon looking at the data, it's clear that the hazard depends heavily on the age of scheduled vaccination,
-# or at least, there is a big difference between 2m and other ages.
-# For reference, the pre-specified model is used here, but preference is for a model
-# in which each age group has it's own baseline hazard function.
+# This is just a sanity check which uses piecewise constant hazard rather than penalised spline on the hazard.
 
 # Setup ----
 library(tidyverse)
