@@ -3,8 +3,10 @@ project:
   execute-dir: project
   output-dir: "_output"
   render:
-    - notebooks/
-    - reports/
+    - notebooks/analyses/*.qmd
+    - notebooks/data/*.qmd
+    - notebooks/methods/*.qmd
+    - reports/*.qmd
     - index.qmd
 
 website:
