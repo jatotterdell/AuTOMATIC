@@ -398,7 +398,7 @@ table_by_age_arm_timing <- function(dat) {
     gt(groupname_col = "age", row_group_as_column = TRUE) |>
     tab_spanner(label = "Vaccination timing (days)", columns = 5:8) |>
     cols_align("right") |>
-    tab_options(table.font.size = "10px")
+    tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
 }
 
 table_by_age_arm_timing_framing <- function(dat) {
@@ -434,7 +434,7 @@ table_by_age_arm_timing_framing <- function(dat) {
     gt(groupname_col = "age", row_group_as_column = TRUE) |>
     tab_spanner(label = "Vaccination timing (days)", columns = 5:8) |>
     cols_align("right") |>
-    tab_options(table.font.size = "10px")
+    tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
 }
 
 
@@ -471,7 +471,7 @@ table_by_age_arm <- function(dat) {
     gt(groupname_col = "age", row_group_as_column = TRUE) |>
     tab_spanner(label = "Vaccination timing (days)", columns = 5:8) |>
     cols_align("right") |>
-    tab_options(table.font.size = "11px")
+    tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
 }
 
 
@@ -503,7 +503,7 @@ table_posterior_trt <- function(drws) {
       pr = "Pr(>1)",
       pr_max = "Pr(max)"
     ) |>
-    tab_options(table.font.size = "10px")
+    tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
 }
 
 
