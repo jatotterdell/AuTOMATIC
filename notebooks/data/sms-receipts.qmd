@@ -1,0 +1,339 @@
+---
+title: SMS Receipts
+description: |
+  SMS receipts for first occasions look more complete than SMS receipts for
+  subsequent occasions. This notebook explores SMS receipt data.
+---
+
+```{r}
+#| label: setup
+#| code-summary: Session setup
+library(tidyverse)
+library(qs)
+
+# Models
+library(HRW)
+library(cmdstanr)
+library(posterior)
+
+# Figures
+library(paletteer)
+library(bayesplot)
+library(ggdist)
+library(patchwork)
+library(ggh4x)
+
+# Tables
+library(gt)
+
+options(mc.cores = 4)
+readRenviron(".env")
+refit_model <- FALSE # Model fit is time consuming, don't run unless necessary.
+
+out_figs <- file.path("out", "primary", "figures")
+out_tabs <- file.path("out", "primary", "tables")
+out_mods <- file.path("out", "primary", "models")
+
+if (!dir.exists(out_figs)) dir.create(out_figs)
+if (!dir.exists(out_tabs)) dir.create(out_tabs)
+if (!dir.exists(out_mods)) dir.create(out_mods)
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = "Libertinus Serif"
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+
+# Functions ----
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+```
+
+```{r}
+#| label: data
+#| code-summary: Data
+dat_raw <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
+  arrange(date_vax_due)
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+
+dat <- dat_all |>
+  filter(parent_id != "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    parent = as.numeric(fct_inorder(parent_id)),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 41, 41, epoch))
+
+clinic_label <- dat |>
+  select(clinic, clinic_id) |>
+  distinct() |>
+  arrange(clinic) |>
+  rename(clinic_lab = clinic_id)
+
+age_label <- dat |>
+  select(agegrp, age) |>
+  distinct() |>
+  arrange(age) |>
+  rename(age_lab = age) |>
+  mutate(age_lab = fct_inorder(paste0(age_lab, "m")))
+
+epoch_label <- dat |>
+  select(epoch, date_vax_due) |>
+  mutate(date_vaccine_due = as_date(date_vax_due)) |>
+  summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
+  arrange(epoch) |>
+  unite("epoch_lab", min_date, max_date, sep = " - ")
+```
+
+## SMS Receipt Summaries
+
+
+```{r}
+#| label: fig-sms-receipts-age
+#| fig-cap: |
+#|    SMS receipts by scheduled age of vaccination, SMS timing, and whether the
+#|    scheduled vaccination was first (TRUE) or not (FALSE).
+#| fig-width: 8
+#| fig-height: 3
+dat |>
+  select(
+    age, arm, tim_fac, sms_time, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens, vax_first
+  ) |>
+  filter(arm != 0) |>
+  mutate(
+    sms_result = case_when(
+      !is.na(date_sms_rec) ~ 1,
+      tt_vax_cens <= sms_time ~ 2,
+      TRUE ~ 3
+    ),
+    sms_result_fac = factor(
+      sms_result,
+      levels = c(3, 2, 1),
+      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+    )
+  ) |>
+  count(age, tim_fac, vax_first, sms_result_fac) |>
+  mutate(p = n / sum(n), .by = c(age, tim_fac, vax_first)) |>
+  ggplot(aes(fct_inorder(paste0(age, "m")), p)) +
+  facet_grid(vax_first ~ tim_fac) +
+  geom_col(aes(fill = sms_result_fac)) +
+  scale_fill_paletteer_d("nord::aurora") +
+  scale_y_continuous(breaks = seq(0, 1, by = 0.1)) +
+  labs(x = "Age of scheduled vaccination (months)", y = "Cumulative proportion", fill = "SMS receipt")
+```
+
+```{r}
+#| label: fig-sms-receipts-month-age
+#| fig-cap: SMS receipts by scheduled age of vaccination, first vaccination, and due date.
+#| fig-width: 8
+#| fig-height: 5
+dat |>
+  filter(arm != 0) |>
+  mutate(
+    sms_result = case_when(
+      !is.na(date_sms_rec) ~ 1,
+      tt_vax_cens <= sms_time ~ 2,
+      TRUE ~ 3
+    ),
+    sms_result_fac = factor(
+      sms_result,
+      levels = c(3, 2, 1),
+      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+    )
+  ) |>
+  count(age, tim_fac, vax_first, sms_result_fac, mnth = floor_date(date_vax_due, "month")) |>
+  mutate(p = n / sum(n), .by = c(age, vax_first, mnth)) |>
+  ggplot(aes(mnth, n)) +
+  facet_grid(age ~ vax_first) +
+  geom_col(aes(fill = sms_result_fac)) +
+  scale_fill_paletteer_d("nord::aurora") +
+  labs(x = "Month vaccination due", y = "Cumulative proportion", fill = "SMS receipt")
+```
+
+The following figure shows the number of participants with no SMS receipt by month of due date, age of scheduled vaccination, and whether or not their was a record of vaccination receipt. Most of the participants with no SMS receipt record are those where:
+
+- there was no vaccination record, and
+- the system was switched off before a subsequent record become due (e.g. within 2 months for 2, 4, and 48 month, within 6 months for 6 and 12 month, and within 30 months for 18 month)
+
+My belief is that these cases are missing SMS receipt records because the middleware system did not update the field until the child became due for their next vaccination in SmartVax. Those children who get vaccinated have their record updated at the time of vaccination receipt. Those children who do not get vaccinated are not updated until the subsequent schedueled vaccination becomes due. It seems likely that in most of these cases parents did actually receive an SMS (just like they did elsewhere) but due to system limitations, the records never had an opportunity to be updated in the middleware, and so receipt's are not recorded in the middleware.
+
+```{r}
+#| label: fig-sms-receipts-month-age-vax-rec
+#| fig-cap: SMS receipts by scheduled age of vaccination, first vaccination, and due date.
+#| fig-width: 8
+#| fig-height: 5
+dat |>
+  filter(arm != 0) |>
+  mutate(
+    sms_result = case_when(
+      !is.na(date_sms_rec) ~ 1,
+      tt_vax_cens <= sms_time ~ 2,
+      TRUE ~ 3
+    ),
+    sms_result_fac = factor(
+      sms_result,
+      levels = c(3, 2, 1),
+      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+    )
+  ) |>
+  filter(sms_result_fac == "No SMS record") |>
+  count(age, tim_fac, vax_first, vax_rec = factor(vax_rec), mnth = floor_date(date_vax_due, "month")) |>
+  mutate(p = n / sum(n), .by = c(age, vax_first, mnth)) |>
+  ggplot(aes(mnth, n)) +
+  facet_grid(age ~ vax_first) +
+  geom_col(aes(fill = vax_rec)) +
+  labs(x = "Month vaccination due", y = "Cumulative proportion", fill = "Vaccination received")
+```
+
+```{r}
+#| label: fig-sms-receipts-clinic-age
+#| fig-cap: SMS receipts by scheduled age of vaccination, SMS timing, and clinic.
+#| fig-width: 8
+#| fig-height: 5
+dat |>
+  filter(arm != 0) |>
+  mutate(
+    sms_result = case_when(
+      !is.na(date_sms_rec) ~ 1,
+      tt_vax_cens <= sms_time ~ 2,
+      TRUE ~ 3
+    ),
+    sms_result_fac = factor(
+      sms_result,
+      levels = c(3, 2, 1),
+      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
+    )
+  ) |>
+  count(age, tim_fac, sms_result_fac, clinic_id) |>
+  mutate(p = n / sum(n), .by = c(age, tim_fac, clinic_id)) |>
+  ggplot(aes(clinic_id, p)) +
+  facet_grid(age ~ tim_fac) +
+  geom_col(aes(fill = sms_result_fac)) +
+  scale_fill_paletteer_d("nord::aurora") +
+  labs(x = "Clinic", y = "Cumulative proportion", fill = "SMS receipt") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## Examples
+
+I suspect that the main issue is records which never have an opportunity to be updated in the middleware. For example, if a child is scheduled for their 18 month vaccination on 2022-01-01, then they will not re-enter the system until they become due for their 48 month vaccinstions on 2024-07-01. The middleware data will not update until the re-enter the system. But the system was switched off in early 2024. Therefore, the updated record never had an opportunity to filter through to the middleware. This is why 18 month is most affected, because there is are 30 month gap between occasions.
+
+Here I take GLR as an example.
+
+Records with no vaccination reciept and no SMS receipt:
+
+```{r}
+dat |>
+  filter(clinic_id == "GLR", ctrl == 0) |>
+  select(parent_id, child_id, age, date_vax_due, date_vax_rec, date_sms_due, date_sms_rec) |>
+  filter(is.na(date_vax_rec), is.na(date_sms_rec)) |>
+  print(width = Inf)
+```
+
+Records with late (after SMS scheduled send date) vaccination receipt but no SMS receipt:
+
+```{r}
+dat |>
+  filter(clinic_id == "GLR", ctrl == 0, !(date_vax_rec < date_sms_due)) |>
+  select(parent_id, child_id, age, date_vax_due, date_vax_rec, date_sms_due, date_sms_rec) |>
+  filter(!is.na(date_vax_rec), is.na(date_sms_rec)) |>
+  print(width = Inf)
+```
+
+### No vaccine received examples
+
+The following was scheduled for 2022-01-01 for 18 month. Likely that record had no opportunity to be updated.
+
+```{r}
+dat_raw |>
+  filter(parent_id == "7D53BD0627A6CD21BF3B7B95931064C442AD7314E512F738DF44EBE764AF9AE6") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+As above
+
+```{r}
+dat_raw |>
+  filter(parent_id == "3DA4F0F6CC581E69955E7E10DA5CBCF5D9F616F579C226093B95254969AC70E3") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+As above
+
+```{r}
+dat_raw |>
+  filter(parent_id == "F97A21A4306668000C870A72EFF8B6DFA8F1D2AC4059FCDACB7EE599FB74D70A") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+As above
+
+```{r}
+dat_raw |>
+  filter(parent_id == "8A211818171D766B9282BA620E170D01E654171D2ABA364848FF921BDC9B1136") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+As above
+
+```{r}
+dat_raw |>
+  filter(parent_id == "D099676DC899195F0A48E440F56CF9114D2A5AB71F10ACD71AC8BA52A8F8243D") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+```{r}
+dat_raw |>
+  filter(parent_id == "EA643AC382A22E8D5641C06404A9715B31D4A6F6F5729E519D4A91C643782F84") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+```{r}
+dat_raw |>
+  filter(parent_id == "59D650664A7D31EA35FDBFA00A5CFEE57AE15584E89E2FE32BA6402631917373") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+### Vaccine received examples
+
+```{r}
+dat_raw |>
+  filter(parent_id == "90D9134707E96CB499F157110B0831E79D9A7857B5AA1393C25747EB342562B0") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+```{r}
+dat_raw |>
+  filter(parent_id == "AD19FB76932FA7F87F27EE322391C0F954EDDB6C87B464B3F52C7065280A5247") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+```{r}
+dat_raw |>
+  filter(parent_id == "01ED8989D4B42F69D4B7B81E660CCAD264E0B7989E41BF637024E3D29728CB57") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+```{r}
+dat_raw |>
+  filter(parent_id == "C77F91DA92A0A4415CC24D6CD0084959E8396A3D04E9D8AF53143043DA0E512C") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
+
+```{r}
+dat_raw |>
+  filter(parent_id == "8948A16AC4CEC0DD9C49984200E748042178FA69BA16BC1FEEE11B92A178B2DF") |>
+  select(child_id, age, date_vaccine_due, date_of_vaccination_administration, contains("sms"))
+```
