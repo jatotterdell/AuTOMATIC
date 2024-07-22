@@ -81,6 +81,19 @@ standat_log <- make_stan_data_logistic(dat_log)
 standat_log$M_parent <- length(unique(dat_log$parent))
 standat_log$parent <- dat_log$parent
 
+standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
+standat_log_sens2$M_parent <- length(unique(dat_log$parent))
+standat_log_sens2$parent <- dat_log$parent
+
+standat_log_sens3 <- make_stan_data_logistic_sens3(dat_log)
+standat_log_sens3$M_parent <- length(unique(dat_log$parent))
+standat_log_sens3$parent <- dat_log$parent
+
+standat_log_sens4 <- make_stan_data_logistic_sens4(dat_log)
+standat_log_sens4$M_parent <- length(unique(dat_log$parent))
+standat_log_sens4$parent <- dat_log$parent
+
+
 clinic_label <- dat |>
   select(clinic, clinic_id) |>
   distinct() |>
@@ -117,11 +130,13 @@ if (refit_model) {
     refresh = 10
   )
   fit$save_object(file.path(out_mods, "primary-model-all-index.rds"))
+}
 
-  standat_log_diff <- standat_log
-  standat_log_diff$sd_trt <- rep(2.5, length(standat_log_diff$sd_trt))
+# Intervention only model
+if (refit_model) {
+  stanmod <- cmdstan_model(mod_path)
   fit <- stanmod$sample(
-    data = standat_log_diff,
+    data = standat_log_sens2,
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
@@ -130,7 +145,22 @@ if (refit_model) {
     adapt_delta = 0.97,
     refresh = 10
   )
-  fit$save_object(file.path(out_mods, "primary-model-all-index-diffuse.rds"))
+  fit$save_object(file.path(out_mods, "primary-model-all-index-sens2.rds"))
+}
+
+# Timing only model ----
+if (refit_model) {
+  stanmod <- cmdstan_model(mod_path)
+  fit <- stanmod$sample(
+    data = standat_log_sens4,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 500,
+    adapt_delta = 0.97
+  )
+  fit$save_object(file.path(out_mods, "primary-model-all-index-sens4.rds"))
 }
 
 # Age-specific ----
@@ -147,4 +177,35 @@ if (refit_model) {
     refresh = 10
   )
   fit$save_object(file.path(out_mods, "primary-model-all-index-age.rds"))
+}
+
+# Intervention-only age-specific ----
+if (refit_model) {
+  stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_parent_age_model.stan"))
+  fit <- stanmod$sample(
+    data = standat_log_sens2,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 500,
+    adapt_delta = 0.97,
+    refresh = 10
+  )
+  fit$save_object(file.path(out_mods, "primary-model-all-index-age-sens2.rds"))
+}
+
+# Timing only age-specific model ----
+if (refit_model) {
+  stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_parent_age_model.stan"))
+  fit <- stanmod$sample(
+    data = standat_log_sens4,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 500,
+    adapt_delta = 0.97
+  )
+  fit$save_object(file.path(out_mods, "primary-model-all-index-age-sens4.rds"))
 }
