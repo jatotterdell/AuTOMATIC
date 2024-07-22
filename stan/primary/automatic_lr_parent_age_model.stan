@@ -46,7 +46,7 @@ transformed parameters {
   // implies gamma_epoch[t] ~ normal(gamma_epoch[t-1], tau_epoch)
   // with    gamma_epoch[1] = 0
   vector[M_epoch] gamma_epoch;
-
+  
   for (a in 1 : nrW) {
     beta_trt[a] = sd_trt .* z_trt[a];
     beta_trt[a][1] += inv_logit(0.8);
@@ -60,9 +60,9 @@ model {
   vector[N] eta;
   for (i in 1 : N) {
     eta[i] = X[i] * beta_trt[age[i]] + gamma_clinic[clinic[i]]
-      + gamma_epoch[epoch[i]] + gamma_parent[parent[i]];
+             + gamma_epoch[epoch[i]] + gamma_parent[parent[i]];
   }
-
+  
   // likelihood
   target += bernoulli_logit_lpmf(y | eta);
   
@@ -78,4 +78,13 @@ model {
             - student_t_lccdf(0 | 3, 0, 1)
             + student_t_lpdf(tau_epoch | 3, 0, sd_epoch)
             - student_t_lccdf(0 | 3, 0, sd_epoch);
+}
+generated quantities {
+  vector[N] log_lik;
+  for (n in 1 : N) {
+    log_lik[n] = bernoulli_logit_lpmf(y[n] | X[n] * beta_trt[age[n]]
+                                             + gamma_clinic[clinic[n]]
+                                             + gamma_epoch[epoch[n]]
+                                             + gamma_parent[parent[n]]);
+  }
 }

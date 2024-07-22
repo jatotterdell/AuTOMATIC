@@ -73,3 +73,13 @@ model {
             + student_t_lpdf(tau_epoch | 3, 0, sd_epoch)
             - student_t_lccdf(0 | 3, 0, sd_epoch);
 }
+generated quantities {
+  vector[N] log_lik;
+  for (n in 1 : N) {
+    log_lik[n] = bernoulli_logit_lpmf(y[n] | X[n] * beta_trt
+                                             + W[n] * beta_age
+                                             + gamma_clinic[clinic[n]]
+                                             + gamma_epoch[epoch[n]]
+                                             + gamma_parent[parent[n]]);
+  }
+}
