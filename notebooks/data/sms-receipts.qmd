@@ -189,11 +189,11 @@ dat |>
     )
   ) |>
   filter(sms_result_fac == "No SMS record") |>
-  count(age, tim_fac, vax_first, vax_rec = factor(vax_rec), mnth = floor_date(date_vax_due, "month")) |>
+  count(age, tim_fac, vax_first, vax_rec_ot = factor(vax_rec_ot), mnth = floor_date(date_vax_due, "month")) |>
   mutate(p = n / sum(n), .by = c(age, vax_first, mnth)) |>
   ggplot(aes(mnth, n)) +
   facet_grid(age ~ vax_first) +
-  geom_col(aes(fill = vax_rec)) +
+  geom_col(aes(fill = vax_rec_ot)) +
   labs(x = "Month vaccination due", y = "Cumulative proportion", fill = "Vaccination received")
 ```
 
