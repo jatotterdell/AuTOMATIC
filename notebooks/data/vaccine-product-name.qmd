@@ -72,71 +72,15 @@ dat_index <- dat_all |> filter(vax_index)
 
 ## Vaccine product name
 
-### First Vaccinations
-
-```{r}
-dat_first |>
-  count(tolower(vax_name_rec))
-```
-
-```{r}
-dat_first |>
-  count(tolower(vax_name_rec)) |>
-  arrange(desc(n))
-```
-
-```{r}
-#| label: fig-first
-#| fig-cap: Most common vaccine product names for first vaccinations.
-dat_first |>
-  count(vax_name_rec = tolower(vax_name_rec)) |>
-  arrange(desc(n)) |>
-  mutate(
-    vax_name_rec = fct_inorder(vax_name_rec)
-  ) |>
-  ggplot(aes(vax_name_rec, n)) +
-  geom_col() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-```
-
-### Index vaccinations
-
-```{r}
-#| label: fig-index
-#| fig-cap: Most common vaccine product names for index vaccinations.
-dat_index |>
-  count(vax_name_rec = tolower(vax_name_rec)) |>
-  arrange(desc(n)) |>
-  mutate(
-    vax_name_rec = fct_inorder(vax_name_rec)
-  ) |>
-  ggplot(aes(vax_name_rec, n)) +
-  geom_col() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-```
-
-### All vaccinations
-
-```{r}
-#| label: fig-all
-#| fig-cap: Most common vaccine product names for all vaccinations.
-dat_all |>
-  count(vax_name_rec = tolower(vax_name_rec)) |>
-  arrange(desc(n)) |>
-  mutate(
-    vax_name_rec = fct_inorder(vax_name_rec)
-  ) |>
-  ggplot(aes(vax_name_rec, n)) +
-  geom_col() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-```
-
-## Age-specific
+### Age-specific
 
 ```{r}
 #| label: fig-all-age
-#| fig-cap: Most common vaccine product names for all vaccinations by age.
+#| fig-cap: Most common vaccine product names for all vaccinations by age for on-time vaccinations only.
+#| fig-width: 6
+#| fig-height: 6
 pdat <- dat_all |>
+  filter(vax_rec_ot == 1) |>
   count(vax_name_rec = tolower(vax_name_rec), age) |>
   arrange(desc(n), .by = age) |>
   mutate(
