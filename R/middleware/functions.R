@@ -518,6 +518,16 @@ make_stan_data_logistic_sens3 <- function(dat) {
   return(standat_lr)
 }
 
+make_stan_data_logistic_sens4 <- function(dat) {
+  design <- get_design()
+  standat_lr <- make_stan_data_logistic(dat)
+  Xdes <- design$X[, 1:4]
+  standat_lr$ncX <- ncol(Xdes)
+  standat_lr$Xdes <- Xdes
+  standat_lr$sd_trt <- design$sd_trt[1:4]
+  return(standat_lr)
+}
+
 
 #' Format get_timetoevent_regression_data() for use in Stan model
 #'
