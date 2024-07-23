@@ -38,9 +38,7 @@ raw_data <- qs::qread(
     date_of_vaccination_administration = as_date(date_of_vaccination_administration),
     expected_date_sms_sent = as_date(expected_date_sms_sent),
     actual_date_sms_sent = as_date(actual_date_sms_sent)
-  ) |>
-  # Filter out vaccinations due before trial actually started
-  filter(between(date_vaccine_due, as.Date("2021-02-04"), as.Date("2024-03-25")) | is.na(date_vaccine_due))
+  )
 
 
 # Manual fixes for duplicate child records ----
@@ -205,8 +203,9 @@ dat <- dat |>
       TRUE ~ 0
     )
   ) |>
-  arrange(child_id, date_vax_due)
-
+  arrange(child_id, date_vax_due) |>
+  # Filter out vaccinations due before trial actually started
+  filter(between(date_vax_due, as.Date("2021-02-04"), as.Date("2024-03-25")) | is.na(date_vaccine_due))
 
 
 qs::qsave(dat, file = file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
