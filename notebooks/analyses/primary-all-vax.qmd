@@ -87,6 +87,14 @@ standat_log <- make_stan_data_logistic(dat_log)
 standat_log$M_parent <- length(unique(dat_log$parent))
 standat_log$parent <- dat_log$parent
 
+standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
+standat_log_sens2$M_parent <- length(unique(dat_log$parent))
+standat_log_sens2$parent <- dat_log$parent
+
+standat_log_sens4 <- make_stan_data_logistic_sens4(dat_log)
+standat_log_sens4$M_parent <- length(unique(dat_log$parent))
+standat_log_sens4$parent <- dat_log$parent
+
 
 clinic_label <- dat |>
   select(clinic, clinic_id) |>
@@ -254,170 +262,6 @@ dat_all |>
   geom_col() +
   labs(x = "Age (months)", y = "Proportion")
 ```
-
-## SMS receipts
-
-@fig-sms-receipts-age shows SMS receipts by age and assigned timing by whether it was the first or a subsequent vaccination.
-The proportion of scheduled vaccinations where an SMS was received looks much lower here than it did for first/index vaccinations. The 18 month vaccinations look particularly poor. It's not immediately clear to me why this should be the case.
-
-Over time, it looks like the proportion of SMS receipts decreased but only for subsequent vaccinations, not first vaccinations (@fig-sms-receipts-month-age). This may partly be due to the system limitations (e.g. SMS receipt doesn't come through until they are due for the next scheduled vaccination, so, inevitably, the vaccination occasions due later are less likely to have a record of SMS receipt). This may have been partly due to the increased outages towards the end of the study.
-
-There's also a lot of variation by clinic (@fig-sms-receipts-clinic-age).
-We will need to track outages over time and compare vaccine receipts, while keeping in mind missing records.
-
-An exploratory analysis to look at excluding scheduled vaccinations affected by outages and missed SMS's.
-
-```{r}
-#| label: fig-sms-receipts-age
-#| fig-cap: |
-#|    SMS receipts by scheduled age of vaccination, SMS timing, and whether the
-#|    scheduled vaccination was first (TRUE) or not (FALSE).
-#| fig-width: 8
-#| fig-height: 3
-dat |>
-  select(
-    age, arm, tim_fac, sms_time, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens, vax_first
-  ) |>
-  filter(arm != 0) |>
-  mutate(
-    sms_result = case_when(
-      !is.na(date_sms_rec) ~ 1,
-      tt_vax_cens <= sms_time ~ 2,
-      TRUE ~ 3
-    ),
-    sms_result_fac = factor(
-      sms_result,
-      levels = c(3, 2, 1),
-      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
-    )
-  ) |>
-  count(age, tim_fac, vax_first, sms_result_fac) |>
-  mutate(p = n / sum(n), .by = c(age, tim_fac, vax_first)) |>
-  ggplot(aes(fct_inorder(paste0(age, "m")), p)) +
-  facet_grid(vax_first ~ tim_fac) +
-  geom_col(aes(fill = sms_result_fac)) +
-  scale_fill_paletteer_d("nord::aurora") +
-  scale_y_continuous(breaks = seq(0, 1, by = 0.1)) +
-  labs(x = "Age of scheduled vaccination (months)", y = "Cumulative proportion", fill = "SMS receipt")
-```
-
-```{r}
-#| label: fig-sms-receipts-month-age
-#| fig-cap: SMS receipts by scheduled age of vaccination, first vaccination, and due date.
-#| fig-width: 8
-#| fig-height: 5
-dat |>
-  filter(arm != 0) |>
-  mutate(
-    sms_result = case_when(
-      !is.na(date_sms_rec) ~ 1,
-      tt_vax_cens <= sms_time ~ 2,
-      TRUE ~ 3
-    ),
-    sms_result_fac = factor(
-      sms_result,
-      levels = c(3, 2, 1),
-      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
-    )
-  ) |>
-  count(age, tim_fac, vax_first, sms_result_fac, mnth = floor_date(date_vax_due, "month")) |>
-  mutate(p = n / sum(n), .by = c(age, vax_first, mnth)) |>
-  ggplot(aes(mnth, n)) +
-  facet_grid(age ~ vax_first) +
-  geom_col(aes(fill = sms_result_fac)) +
-  scale_fill_paletteer_d("nord::aurora") +
-  labs(x = "Month vaccination due", y = "Cumulative proportion", fill = "SMS receipt")
-
-```
-
-```{r}
-#| label: fig-sms-receipts-clinic-age
-#| fig-cap: SMS receipts by scheduled age of vaccination, SMS timing, and clinic.
-#| fig-width: 8
-#| fig-height: 5
-dat |>
-  filter(arm != 0) |>
-  mutate(
-    sms_result = case_when(
-      !is.na(date_sms_rec) ~ 1,
-      tt_vax_cens <= sms_time ~ 2,
-      TRUE ~ 3
-    ),
-    sms_result_fac = factor(
-      sms_result,
-      levels = c(3, 2, 1),
-      labels = c("No SMS record", "Vaccinated before SMS due", "SMS received")
-    )
-  ) |>
-  count(age, tim_fac, sms_result_fac, clinic_id) |>
-  mutate(p = n / sum(n), .by = c(age, tim_fac, clinic_id)) |>
-  ggplot(aes(clinic_id, p)) +
-  facet_grid(age ~ tim_fac) +
-  geom_col(aes(fill = sms_result_fac)) +
-  scale_fill_paletteer_d("nord::aurora") +
-  labs(x = "Clinic", y = "Cumulative proportion", fill = "SMS receipt") +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-```
-
-### Why?
-
-Why do SMS receipts look so low? Here I'm just looking at a few examples to see try and understand what might be happening.
-
-```{r}
-#| eval: false
-#| include: false
-dat_all |>
-  filter(age == 18, ctrl == 0) |>
-  filter(is.na(date_sms_rec)) |>
-  View()
-```
-
-Consider the case below.
-For one child their are SMS receipt records, but for the other there are not.
-Perhaps there is no SMS receipt because of the vaccination received on 2021-06-22.
-SmartVax might update the record but this hasn't come through to the middleware.
-
-```{r}
-dat_raw |>
-  filter(parent_id == "BE4217F1D789302733804662B1B5CFF02415D270F8009428C7E2E3A40870AB52") |>
-  select(child_id, clinic_id, age, date_vaccine_due, date_of_vaccination_administration, expected_date_sms_sent, actual_date_sms_sent)
-```
-
-In this case, there are not SMS receipt records whatsoever.
-
-```{r}
-dat_raw |>
-  filter(parent_id == "7F8756EDEE280B6DD4A05F80D83D637AE355F330AF31D1C76D586EE4ED4F8947") |>
-  select(child_id, clinic_id, age, date_vaccine_due, date_of_vaccination_administration, expected_date_sms_sent, actual_date_sms_sent)
-```
-
-Again, one child has SMS receipt records, but the other does not.
-
-```{r}
-dat_raw |>
-  filter(parent_id == "4D62A0AF89A31B56CD250D3FF3FA951F0E9483A6BD50F55726FD6E50684E13B4") |>
-  select(child_id, clinic_id, age, date_vaccine_due, date_of_vaccination_administration, expected_date_sms_sent, actual_date_sms_sent)
-```
-
-Again, similar story...
-
-```{r}
-dat_raw |>
-  filter(parent_id == "2CC245C5BE79B26DAF5CD9D804C4973ECDA3133325FDB56AE1C42577896C51E8") |>
-  select(child_id, clinic_id, age, date_vaccine_due, date_of_vaccination_administration, expected_date_sms_sent, actual_date_sms_sent)
-```
-
-```{r}
-dat_raw |>
-  filter(parent_id == "B2BF78AFD02E9962D6F364F201720C70D2D6B66FB25B7DC276C169A626F81219") |>
-  select(child_id, clinic_id, age, date_vaccine_due, date_of_vaccination_administration, expected_date_sms_sent, actual_date_sms_sent)
-```
-
-Seems like SMS receipt records are possibly missing in cases where:
-
-- parent has more than one child attending the site, and for some reason the first occasion for the second child has no SMS receipt record
-
-It's unclear whether this is just an issue with the information filtering through to SmartVax/middleware or if in these cases no SMS is actual being sent.
 
 ## Timing of vaccinations
 
@@ -788,33 +632,98 @@ ggsave(
 g
 ```
 
-## Diffuse Prior
+# Model Results - Shared intervention effect
 
 ```{r}
-#| label: tbl-posterior-odds-trt-all-diff
+#| label: model-shared
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-sens2.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "gamma_parent")))
+drws$eta <- c(drws$beta_trt[1], drws$beta_trt[1] + drws$beta_trt[2])
+drws$lor <- c(rvar(0), rep(drws$beta_trt[2], 12))
+drws_sub <- resample_draws(drws, ndraws = 500)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-shared
+fit$diagnostic_summary()
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-shared
 #| code-summary: Generate posterior summary table
 #| tbl-cap: |
 #|  Posterior summary of treatment odds ratio by SMS timing and framing.
-tab_trt <- table_posterior_trt(drws_diff)
+tab_trt <- tibble(arm = 0:12, posterior = exp(drop(drws[["lor"]]))) |>
+  right_join(arm_labels, by = "arm") |>
+  mutate(
+    Arm = arm,
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  ) |>
+  select(tim_fac, frm_fac, Arm, mean, sd, median, lo, hi, pr) |>
+  gt(groupname_col = "tim_fac", rowname_col = "frm_fac") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
 tab_trt
 ```
 
+# Model Results - Shared timing effect
+
+
 ```{r}
-#| label: fig-posterior-odds-summaries-arm
-#| fig-cap: Posterior odds summaries for arm terms under more diffuse prior.
-p_arm <- bind_cols(
-  arm_labels,
-  as_tibble(drws_diff["lor"])
-) |>
-  ggplot(aes(xdist = exp(lor), y = frm_fac)) +
-  facet_grid(tim_fac ~ ., scales = "free_y", space = "free_y", switch = "y") +
-  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
-  geom_vline(xintercept = 1, linetype = 2) +
-  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
-  scale_y_discrete(limits = rev) +
-  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 0.91, 1, 1.1, 1.25, 1.5, 2)) +
-  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-p_arm
+#| label: model-shared-timing
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-sens4.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "gamma_parent")))
+drws$eta <- drop(standat_log_sens4$Xdes %**% drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1]
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-shared-timing
+fit$diagnostic_summary()
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-shared-timing
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tab_trt <- table_posterior_trt(drws)
+tab_trt
 ```
 
 # Model Results - Age-varying effects
@@ -1050,6 +959,148 @@ p_cf <- dat_log_cf |>
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 p_cf
+```
+
+
+# Model Results - Age-varying shared effects
+
+```{r}
+#| label: model-age-specific-shared
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-age-sens2.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "gamma_parent", "log_lik")))
+drws$eta <- standat_log_sens2$Xdes %**% t(drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1, ]
+drws_sub <- resample_draws(drws, ndraws = 500)
+loo_age_shared <- fit$loo(cores = 8)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-specific-shared
+fit$diagnostic_summary()
+rm(fit)
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-age-shared
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tdat <- tibble(
+  age = age_label$age_lab,
+  posterior = exp(drop(drws$beta_trt[, 2]))
+)
+
+tab_trt <- tdat |>
+  mutate(
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  ) |>
+  select(-posterior) |>
+  gt(rowname_col = "age") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab_trt
+```
+
+# Model Results - Age-varying shared timing effects
+
+```{r}
+#| label: model-age-specific-shared-timing
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-age-sens4.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "gamma_parent")))
+drws$eta <- standat_log_sens4$Xdes %**% t(drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1, ]
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-specific-shared-timing
+fit$diagnostic_summary()
+rm(fit)
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-age-shared-timing
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tdat <- tibble(
+  tim_fac = levels(arm_labels$tim_fac)
+) |>
+  bind_cols(as_tibble(exp(unique(drws$lor)))) |>
+  pivot_longer(-tim_fac, names_prefix = "V", names_to = "agegrp", values_to = "posterior") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  mutate(
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  )
+
+tab_trt <- tdat  |>
+  select(-posterior, -agegrp) |>
+  gt(rowname_col = "tim_fac", groupname_col = "age_lab") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab_trt
+```
+
+```{r}
+tdat |>
+  filter(tim_fac != "None") |>
+  ggplot(aes(y = age_lab, xdist = posterior)) +
+  facet_grid(tim_fac ~ .) +
+  stat_pointinterval() +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Age (months)", limits = rev) +
+  labs(x = "Posterior conditional odds ratio")
+  # guides(y = ggh4x::guide_axis_nested())
 ```
 
 # Session {.appendix}

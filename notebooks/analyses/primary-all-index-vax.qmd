@@ -17,6 +17,7 @@ library(qs)
 library(HRW)
 library(cmdstanr)
 library(posterior)
+library(loo)
 
 # Figures
 library(paletteer)
@@ -88,6 +89,14 @@ standat_log <- make_stan_data_logistic(dat_log)
 standat_log$M_parent <- length(unique(dat_log$parent))
 standat_log$parent <- dat_log$parent
 
+standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
+standat_log_sens2$M_parent <- length(unique(dat_log$parent))
+standat_log_sens2$parent <- dat_log$parent
+
+standat_log_sens4 <- make_stan_data_logistic_sens4(dat_log)
+standat_log_sens4$M_parent <- length(unique(dat_log$parent))
+standat_log_sens4$parent <- dat_log$parent
+
 clinic_label <- dat |>
   select(clinic, clinic_id) |>
   distinct() |>
@@ -157,6 +166,22 @@ p_enrol <- e_dat |>
     )
   ) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
+p_enrol
+```
+
+## Scheduled vaccination age
+
+```{r}
+#| label: fig-vax-age
+#| fig-cap: Total number of vaccinations by age group.
+dat_all |>
+  summarise(n = n(), .by = age) |>
+  mutate(p = n / sum(n)) |>
+  arrange(age) |>
+  mutate(age = factor(age)) |>
+  ggplot(aes(age, p)) +
+  geom_col() +
+  labs(x = "Age (months)", y = "Proportion")
 ```
 
 ## SMS receipts
@@ -170,11 +195,29 @@ p_sms_receipt_type <- plot_sms_receipts_type(dat)
 p_sms_receipt_type
 ```
 
+## Timing of vaccinations
 
-# Model
+```{r}
+#| label: tbl-vax-ontime-timing
+#| tbl-cap: |
+#|    On-time vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.
+tab <- table_by_age_arm_timing(dat)
+tab
+```
+
+```{r}
+#| label: tbl-vax-ontime-timing-framing
+#| tbl-cap: |
+#|    On-time vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing and framing.
+tab <- table_by_age_arm_timing_framing(dat)
+tab
+```
+
+# Model - Primary
 
 ```{r}
 #| label: model
+#| code-summary: Load model results
 fit <- readRDS(file.path(out_mods, "primary-model-all-index.rds"))
 
 drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch", "gamma_parent")))
@@ -185,6 +228,7 @@ drws$lor_age <- drws$lor_age - drws$lor_age[4]
 drws$beta_trt_c <- get_design()$Q %**% drws$beta_trt
 drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
 drws_sub <- resample_draws(drws, ndraws = 500)
+loo_primary <- fit$loo(cores = 8)
 ```
 
 ::: {.callout-note collapse="true"}
@@ -213,7 +257,17 @@ mcmc_trace(fit$draws("gamma_clinic"))
 ## Parameter Summaries
 
 ```{r}
+#| label: tbl-posterior-odds-trt-all
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tab_trt <- table_posterior_trt(drws)
+tab_trt
+```
+
+```{r}
 #| label: posterior-odds-summary-figures
+#| code-summary: Generate posterior odds figures
 p_arm <- bind_cols(
   arm_labels,
   as_tibble(drws["lor"])
@@ -334,6 +388,7 @@ p_params
 
 ```{r}
 #| label: fig-posterior-summary-standardised-vaccination
+#| code-summary: Calculate standardised comparisons
 #| fig-cap: Standardised probability of on-time vaccination by arm.
 #| fig-width: 6
 #| fig-height: 3
@@ -342,8 +397,8 @@ cf_prediction <- function(drws, arm) {
     drop(
       standat_log$Xdes[rep(arm, standat_log$N), ] %**% beta_trt +
         standat_log$Wdes[standat_log$age, ] %**% beta_age +
-        gamma_clinic[standat_log$clinic] + 
-        gamma_epoch[standat_log$epoch] + 
+        gamma_clinic[standat_log$clinic] +
+        gamma_epoch[standat_log$epoch] +
         gamma_parent[standat_log$parent]
     )
   })
@@ -426,6 +481,7 @@ p_cf
 
 ```{r}
 #| label: posterior-predictive-summaries
+#| code-summary: Calculate posterior predictive checks
 posterior_predict <- function(drws, standat) {
   eta <- with(drws, {
     drop(
@@ -491,6 +547,106 @@ ppc |>
   scale_y_continuous("Arm", breaks = 0:12)
 ```
 
+# Model - Shared intervention effect
+
+This section reports on results using the model which assumes all SMS timing/framing combinations share the same effect on the conditional odds of on-time vaccination.
+
+```{r}
+#| label: model-shared
+#| code-summary: Load model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-index-sens2.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch", "gamma_parent")))
+drws$eta <- c(drws$beta_trt[1], drws$beta_trt[1] + drws$beta_trt[2])
+drws$lor <- c(rvar(0), rep(drws$beta_trt[2], 12))
+drws_sub <- resample_draws(drws, ndraws = 500)
+loo_shared <- fit$loo(cores = 8)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-shared
+fit$diagnostic_summary()
+rm(fit)
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-shared
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tab_trt <- tibble(arm = 0:12, posterior = exp(drop(drws[["lor"]]))) |>
+  right_join(arm_labels, by = "arm") |>
+  mutate(
+    Arm = arm,
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  ) |>
+  select(tim_fac, frm_fac, Arm, mean, sd, median, lo, hi, pr) |>
+  gt(groupname_col = "tim_fac", rowname_col = "frm_fac") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab_trt
+```
+
+# Model Results - Shared timing effect
+
+This section reports on results using the model which assumes all SMS framings share the same effect for a given SMS timing on the conditional odds of on-time vaccination.
+
+```{r}
+#| label: model-shared-timing
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-index-sens4.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch", "gamma_parent")))
+drws$eta <- drop(standat_log_sens4$Xdes %**% drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1]
+loo_shared_timing <- fit$loo(cores = 8)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-shared-timing
+fit$diagnostic_summary()
+rm(fit)
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-shared-timing
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tab_trt <- table_posterior_trt(drws)
+tab_trt
+```
 
 # Model Results - Age-varying effects
 
@@ -514,6 +670,7 @@ drws_sub <- resample_draws(drws, ndraws = 500)
 ```{r}
 #| label: model-diagnostic-summary-age-specific
 fit$diagnostic_summary()
+rm(fit)
 ```
 
 :::
@@ -521,6 +678,41 @@ fit$diagnostic_summary()
 ## All vaccinations
 
 ### Parameter summaries
+
+```{r}
+tdat <- arm_labels |>
+  select(tim_fac, frm_fac) |>
+  bind_cols(as_tibble(exp(unique(drws$lor)))) |>
+  pivot_longer(V1:V6, names_prefix = "V", names_to = "agegrp", values_to = "posterior") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  mutate(
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  )
+
+tab_trt <- tdat |>
+  select(-posterior, -agegrp) |>
+  rename(Framing = frm_fac) |>
+  gt(rowname_col = "tim_fac", groupname_col = "age_lab") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab_trt
+```
 
 ```{r}
 #| label: fig-posterior-summary-arm-age-specific
@@ -586,8 +778,8 @@ cf_prediction <- function(drws, standat, arm) {
   eta <- with(drws, {
     drop(
       rfun(rowSums)(standat$Xdes[rep(arm, standat$N), ] * beta_trt[standat$age, ]) +
-        gamma_clinic[standat$clinic] + 
-        gamma_epoch[standat$epoch] + 
+        gamma_clinic[standat$clinic] +
+        gamma_epoch[standat$epoch] +
         gamma_parent[standat$parent]
     )
   })
@@ -624,6 +816,7 @@ p_cf
 ```{r}
 #| label: fig-standardised-on-time-vaccination-diff-age-age-avrying
 #| fig-cap: Difference in age-specific standardised probability of on time vaccinations by study arm relative to no SMS.
+#| fig-height: 3
 dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
   pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
@@ -632,6 +825,7 @@ dat_log_cf |>
   mutate(arm = as.numeric(arm)) |>
   left_join(arm_labels, by = "arm") |>
   left_join(age_label, by = c("age" = "agegrp")) |>
+  filter(tim_fac != "None") |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
   stat_pointinterval(point_size = 1.5) +
@@ -647,15 +841,17 @@ dat_log_cf |>
 ```{r}
 #| label: fig-standardised-on-time-vaccination-diff-age-varying
 #| fig-cap: Difference in overall standardised probability of on time vaccinations by study arm relative to no SMS.
+#| fig-height: 3
 p_cf <- dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
   pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
   mutate(dif = cf - cf[1]) |>
   mutate(arm = as.numeric(arm)) |>
   left_join(arm_labels, by = "arm") |>
+  filter(tim_fac != "None") |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   labs(
     x = "Difference in standardised proportion\nof on-time vaccination",
@@ -713,6 +909,168 @@ ppc |>
   geom_point(aes(x = p), colour = "red", shape = 21, size = 3) +
   scale_y_continuous("Arm", breaks = 0:12) +
   labs(x = "Proportion with on-time vaccination.")
+```
+
+
+# Model Results - Age-varying shared effects
+
+```{r}
+#| label: model-age-specific-shared
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens2.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "gamma_parent", "log_lik")))
+drws$eta <- standat_log_sens2$Xdes %**% t(drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1, ]
+drws_sub <- resample_draws(drws, ndraws = 500)
+loo_age_shared <- fit$loo(cores = 8)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-specific-shared
+fit$diagnostic_summary()
+rm(fit)
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-age-shared
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tdat <- tibble(
+  age = age_label$age_lab,
+  posterior = exp(drop(drws$beta_trt[, 2]))
+)
+
+tab_trt <- tdat |>
+  mutate(
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  ) |>
+  select(-posterior) |>
+  gt(rowname_col = "age") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab_trt
+```
+
+
+# Model Results - Age-varying shared timing effects
+
+```{r}
+#| label: model-age-specific-shared-timing
+#| code-summary: Model fit
+# Model ----
+fit <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens4.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "gamma_parent")))
+drws$eta <- standat_log_sens4$Xdes %**% t(drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1, ]
+loo_age_shared_timing <- fit$loo(cores = 8)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-specific-shared-timing
+fit$diagnostic_summary()
+rm(fit)
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-age-shared-timing
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tdat <- tibble(
+  tim_fac = levels(arm_labels$tim_fac)
+) |>
+  bind_cols(as_tibble(exp(unique(drws$lor)))) |>
+  pivot_longer(-tim_fac, names_prefix = "V", names_to = "agegrp", values_to = "posterior") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  mutate(
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  )
+
+tab_trt <- tdat |>
+  select(-posterior, -agegrp) |>
+  gt(rowname_col = "tim_fac", groupname_col = "age_lab") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab_trt
+```
+
+```{r}
+tdat |>
+  filter(tim_fac != "None") |>
+  ggplot(aes(y = age_lab, xdist = posterior)) +
+  facet_grid(tim_fac ~ .) +
+  stat_pointinterval() +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Age (months)", limits = rev) +
+  labs(x = "Posterior conditional odds ratio")
+# guides(y = ggh4x::guide_axis_nested())
+```
+
+# Compare
+
+```{r}
+#| label: loo-compare-models
+#| code-summary: PSIS-LOO model comparison
+print(
+  loo_compare(list(
+    "Primary" = loo_primary,
+    "All shared" = loo_shared,
+    "Timing shared" = loo_shared_timing,
+    "Age-specific all shared" = loo_age_shared,
+    "Age-specific timing shared" = loo_age_shared_timing
+  )),
+  simplify = FALSE,
+  digits = 2
+)
 ```
 
 # Session {.appendix}
