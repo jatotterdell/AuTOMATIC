@@ -91,6 +91,7 @@ dat_log <- dat |>
 standat_log <- make_stan_data_logistic(dat_log)
 standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
 standat_log_sens3 <- make_stan_data_logistic_sens3(dat_log)
+standat_log_sens4 <- make_stan_data_logistic_sens4(dat_log)
 
 # dat_log_cc <- dat_cc |>
 #   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
@@ -103,9 +104,46 @@ dat_log_cc <- dat_cc |>
 standat_log_cc <- make_stan_data_logistic(dat_log_cc)
 standat_log_cc_sens2 <- make_stan_data_logistic_sens2(dat_log_cc)
 standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
+standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
 
 # Primary Model ----
+
+library(lme4)
+ff <- glmer(
+  y ~ factor(arm) + factor(age) + (1 | clinic) + (1 | epoch),
+  data = dat_log,
+  family = binomial()
+)
+ff_cc <- glmer(
+  y ~ factor(arm) + factor(age) + (1 | clinic) + (1 | epoch),
+  data = dat_log_cc,
+  family = binomial()
+)
+ff <- glmer(
+  y ~ factor(arm) + (1 | clinic) + (1 | epoch),
+  data = dat_log |> filter(age == 5),
+  family = binomial()
+)
+
+
 if (refit_model) {
+  # Sanity check
+  stanmod <- cmdstan_model(mod_path)
+  standat_log_sanity <- standat_log
+  standat_log_sanity$Xdes <- cbind(1, rbind(0, diag(1, 12)))
+  standat_log_sanity$sd_trt <- rep(2.5, 13)
+  fit <- stanmod$sample(
+    data = standat_log_sanity,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 500,
+    adapt_delta = 0.97
+  )
+  fit$save_object(file.path(out_mods, "primary-model-first-sanity.rds"))
+
+
   stanmod <- cmdstan_model(mod_path)
   fit <- stanmod$sample(
     data = standat_log,
@@ -156,11 +194,11 @@ if (refit_model) {
   fit_cc$save_object(file.path(out_mods, "primary-model-first-cc-sens2.rds"))
 }
 
-# Timing only model ----
+# Timing shared model ----
 if (refit_model) {
   stanmod <- cmdstan_model(mod_path)
   fit <- stanmod$sample(
-    data = standat_log_sens3,
+    data = standat_log_sens4,
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
@@ -168,10 +206,10 @@ if (refit_model) {
     iter_sampling = 2500,
     adapt_delta = 0.97
   )
-  fit$save_object(file.path(out_mods, "primary-model-first-sens3.rds"))
+  fit$save_object(file.path(out_mods, "primary-model-first-sens4.rds"))
 
   fit_cc <- stanmod$sample(
-    data = standat_log_cc_sens3,
+    data = standat_log_cc_sens4,
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
@@ -179,7 +217,7 @@ if (refit_model) {
     iter_sampling = 2500,
     adapt_delta = 0.98
   )
-  fit_cc$save_object(file.path(out_mods, "primary-model-first-cc-sens3.rds"))
+  fit_cc$save_object(file.path(out_mods, "primary-model-first-cc-sens4.rds"))
 }
 
 # Age-varying treatment effect ----
@@ -207,4 +245,36 @@ if (refit_model) {
     adapt_delta = 0.98
   )
   fit_cc$save_object(file.path(out_mods, "primary-model-first-cc-age.rds"))
+}
+
+# Age-varying shared treatment effect ----
+if (refit_model) {
+  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+  stanmod <- cmdstan_model(age_mod_pth)
+  fit <- stanmod$sample(
+    data = standat_log_sens2,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 2500,
+    adapt_delta = 0.97
+  )
+  fit$save_object(file.path(out_mods, "primary-model-first-age-sens2.rds"))
+}
+
+# Age-varying timing-shared treatment effect ----
+if (refit_model) {
+  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+  stanmod <- cmdstan_model(age_mod_pth)
+  fit <- stanmod$sample(
+    data = standat_log_sens4,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 2500,
+    adapt_delta = 0.97
+  )
+  fit$save_object(file.path(out_mods, "primary-model-first-age-sens4.rds"))
 }

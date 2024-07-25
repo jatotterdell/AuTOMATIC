@@ -189,6 +189,22 @@ if (refit_model) {
     refresh = 10
   )
   fit$save_object(file.path(out_mods, "primary-model-all-age.rds"))
+
+  # Sanity check
+  standat_log_trt <- standat_log
+  standat_log_trt$Xdes <- cbind(1, rbind(0, diag(1, 12)))
+  standat_log_trt$sd_trt <- c(2.5, rep(2, 12))
+  fit <- stanmod$sample(
+    data = standat_log_trt,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 500,
+    adapt_delta = 0.97,
+    refresh = 10
+  )
+  fit$save_object(file.path(out_mods, "primary-model-all-age-trt.rds"))
 }
 
 # Intervention-only age-specific ----
@@ -221,3 +237,9 @@ if (refit_model) {
   )
   fit$save_object(file.path(out_mods, "primary-model-all-age-sens4.rds"))
 }
+
+# Age subgroup analyses
+age_dat_log <- dat_log |>
+  nest(age_dat = -age) |>
+  arrange(age)
+standat_log <- make_stan_data_logistic(filter(dat_log, age == 6))

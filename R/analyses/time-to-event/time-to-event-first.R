@@ -13,9 +13,9 @@ library(ggdist)
 library(gt)
 library(patchwork)
 
-options(mc.cores = 4)
+options(mc.cores = 8)
 readRenviron(".env")
-refit_model <- FALSE
+refit_model <- TRUE
 
 out_figs <- file.path("out", "time-to-event", "figures")
 out_tabs <- file.path("out", "time-to-event", "tables")
@@ -240,6 +240,7 @@ make_model_3_data <- function(dat, tt_seq, k) {
     N_epochs = max(dat$epoch),
     y = dat$y,
     n = dat$n,
+    age = dat$age,
     X = X,
     W = W,
     Z = Z,
@@ -302,7 +303,7 @@ make_model_3_data2 <- function(dat, tte_seq, k) {
     epoch = dat$epoch,
     s = s,
     sd_trt = rep(1, ncol(X)),
-    sd_age = 5,
+    sd_age = 10,
     sd_clinic = 1,
     sd_epoch = 1,
     sd_time = 10
@@ -313,15 +314,15 @@ dd <- make_model_3_data(dat_tte, tte_seq, 10)
 dd_cc <- make_model_3_data(dat_tte_cc, tte_seq, 10)
 
 if (refit_model) {
-  stanmod <- cmdstan_model(file.path("stan", "secondary-tte-model-age.stan"))
+  stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
 
   fit <- stanmod$sample(
     data = dd,
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
-    iter_warmup = 100,
-    iter_sampling = 100,
+    iter_warmup = 250,
+    iter_sampling = 250,
     adapt_delta = 0.80,
     refresh = 10
   )
@@ -333,7 +334,7 @@ if (refit_model) {
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
-    iter_warmup = 500,
+    iter_warmup = 250,
     iter_sampling = 250,
     adapt_delta = 0.99,
     refresh = 10
@@ -341,3 +342,18 @@ if (refit_model) {
   fit_cc$save_object(file.path(out_mods, "secondary-tte-model-age-specific-first-cc.rds"))
   saveRDS(dd_cc, file.path(out_mods, "secondary-tte-model-age-specific-first-cc-data.rds"))
 }
+
+# Age-specific effect
+stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-varying.stan"))
+fit <- stanmod$sample(
+  data = dd,
+  seed = 71245,
+  chains = 1,
+  parallel_chains = 1,
+  iter_warmup = 50,
+  iter_sampling = 50,
+  adapt_delta = 0.80,
+  refresh = 1
+)
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-first-varying.rds"))
+saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-first-varying-data.rds"))
