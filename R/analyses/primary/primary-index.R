@@ -91,6 +91,7 @@ dat_log <- dat |>
 standat_log <- make_stan_data_logistic(dat_log)
 standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
 standat_log_sens3 <- make_stan_data_logistic_sens3(dat_log)
+standat_log_sens4 <- make_stan_data_logistic_sens4(dat_log)
 
 # dat_log_cc <- dat_cc |>
 #   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
@@ -103,6 +104,7 @@ dat_log_cc <- dat_cc |>
 standat_log_cc <- make_stan_data_logistic(dat_log_cc)
 standat_log_cc_sens2 <- make_stan_data_logistic_sens2(dat_log_cc)
 standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
+standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
 
 # Primary Model ----
 if (refit_model) {
@@ -160,7 +162,7 @@ if (refit_model) {
 if (refit_model) {
   stanmod <- cmdstan_model(mod_path)
   fit <- stanmod$sample(
-    data = standat_log_sens3,
+    data = standat_log_sens4,
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
@@ -168,10 +170,10 @@ if (refit_model) {
     iter_sampling = 2500,
     adapt_delta = 0.97
   )
-  fit$save_object(file.path(out_mods, "primary-model-index-sens3.rds"))
+  fit$save_object(file.path(out_mods, "primary-model-index-sens4.rds"))
 
   fit_cc <- stanmod$sample(
-    data = standat_log_cc_sens3,
+    data = standat_log_cc_sens4,
     seed = 71245,
     chains = 8,
     parallel_chains = 8,
@@ -179,7 +181,7 @@ if (refit_model) {
     iter_sampling = 2500,
     adapt_delta = 0.98
   )
-  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens3.rds"))
+  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
 }
 
 # Age-varying treatment effect ----
