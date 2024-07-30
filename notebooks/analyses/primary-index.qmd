@@ -107,6 +107,7 @@ dat_log <- dat |>
 standat_log <- make_stan_data_logistic(dat_log)
 standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
 standat_log_sens3 <- make_stan_data_logistic_sens3(dat_log)
+standat_log_sens4 <- make_stan_data_logistic_sens4(dat_log)
 
 # dat_log_cc <- dat_cc |>
 #   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
@@ -119,6 +120,7 @@ dat_log_cc <- dat_cc |>
 standat_log_cc <- make_stan_data_logistic(dat_log_cc)
 standat_log_cc_sens2 <- make_stan_data_logistic_sens2(dat_log_cc)
 standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
+standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
 
 
 clinic_label <- dat |>
@@ -1068,10 +1070,10 @@ fit_cc$diagnostic_summary()
 #| label: model-timing-shared
 #| code-summary: Model fit
 # Model ----
-fit <- readRDS(file.path(out_mods, "primary-model-index-sens3.rds"))
-fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc-sens3.rds"))
+fit <- readRDS(file.path(out_mods, "primary-model-index-sens4.rds"))
+fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
 
-loo_sens3 <- fit$loo()
+loo_sens4 <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -1096,7 +1098,7 @@ print(
       "Arm-specific" = loo_primary,
       "Age-specific" = loo_agespec,
       "Intervention-shared" = loo_sens2,
-      "Timing-shared" = loo_sens3
+      "Timing-shared" = loo_sens4
     )
   ),
   simplify = FALSE,

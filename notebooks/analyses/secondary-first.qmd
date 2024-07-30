@@ -1456,3 +1456,26 @@ p_epoch
 #|    Points and lines display empirical estimates.
 p_timing
 ```
+
+# Model Results - Age-varying effect
+
+```{r}
+fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-first-varying.rds"))
+dd <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-first-varying-data.rds"))
+
+drws <- as_draws_rvars(fit$draws(c(
+  "beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch", "tau_clinic", "tau_epoch", "tau_time"
+)))
+drws$eta <- get_design()$X[, -1] %**% t(drws$beta_trt)
+sub_drws <- resample_draws(drws, ndraws = 200)
+```
+
+# Exploratory Analyses
+
+The following analyses were not pre-specified in the SAP but have been performed as exploratory analyses to assess consistency and sensitivity when varying the model assumptions.
+
+## Age subgroup analyses
+
+In what follows, the time-to-event analyses have been repeated restricting to only those vaccinations scheduled for a particular age. In these analyses, the epoch term has been dropped from the model to avoid computational issues.
+
+### 18-month
