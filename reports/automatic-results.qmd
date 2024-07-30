@@ -29,17 +29,40 @@ readRenviron(".env")
 
 dat_raw <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.qs"))
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+
+n_parents <- dat_all |>
+  count(parent_id)
+n_children <- dat_all |>
+  count(child_id)
+n_parent_child <- dat_all |>
+  select(parent_id, child_id) |>
+  distinct() |>
+  count(parent_id) |>
+  arrange(desc(n))
+n_child_parent <- dat_all |>
+  select(parent_id, child_id) |>
+  distinct() |>
+  count(child_id) |>
+  arrange(desc(n))
 ```
 
 # Introduction
 
 This is a draft statistical report for the AuTOMATIC trial results.
 
+# Summary
+
+Broadly speaking, the main takeaways appear to be the following:
+
+- system limitations affect interpretation of the data (i.e. intervention is within the system, and within the system we only know if they get vaccinated on-time at the specific site)
+- any SMS is probably better than no SMS but there is little difference between the SMS options themselves both in terms of framing and timing
+- the SMS interventions only really effect 18 month and 48 month vaccinations, with little to no effect on other ages
+
 # Methods
 
 ## Data Definitions
 
-### Timing of receipts and schedules
+### Timing of vaccination receipts
 
 Due to system limitations there is no way to directly associate vaccination receipts with scheduled vaccination occasions. Instead, an assumption is made that vaccination receipts which occur in proximity to scheduled vaccinations correspond to those scheduled occasions. At times, a vaccine receipt may be proximal to two occasions, for example, if a 2-month vaccination was scheduled for 2022-03-01, and a 4-month vaccination was scheduled for 2022-05-01, a vaccine receipt might be recorded on 2022-04-10, say. There's nothing to indicate whether this corresponds to a late 2-month vaccination or an early 4-month vaccination. Therefore, a general rule is adopted for these early ages (2, 4, and 6 months). If a vaccination occurs within 28 days of a scheduled vaccination (either before or after), then that vaccination receipt is assumed to correspond to that scheduled vaccination.
 
@@ -93,7 +116,11 @@ This makes interpretation of longutidunal data complicated. For example, if an S
 
 The assigned message timings are -14 days, 0 days, and 7 days. However, the SmartVax only sends SMS messages on weekdays, so the timing of the actual SMS message may deviate from this by one day to either side. For example, if the scheduled message day was a Saturday 14 days before the scheduled vaccination date, then the message will be sent on the Friday 15 days before the date. If the message was due on a Sunday, then it is sent on the following Monday, 13 days before the due date, and so on. Therefore, the intervention timings of -14, 0, and 7 days actually correspond to values of {-15, -14, 13}, {-1, 0, 1}, and {6, 7, 8} days respectively, depending on the vaccination due date.
 
-Due to system outages, some participants may not receive a scheduled SMS message. Additionally, given that children may drop out of the system if they do not receive their 2 month vaccination (see above) at times there was no opportunity for the SMS receipt record to filter through to the middleware which only occurs once they become due for their next scheduled vaccination. For example, the following child has no SMS receipt record, but this is likely due to them having no further scheduled vaccinations at the site. The result being that the records SMS receipt date never had an opportunity to be updated in the middleware.
+### Evidence of SMS receipts
+
+There are a number of reasons why a scheduled SMS may have no record of receipt within the system. At some clinics there were system outages during which SMS's could not be sent from the site, and so participants could not have received them. Alternatively, given that children may drop out of the system if they do not receive their 2 month vaccination (see above), in some instances there was no opportunity for the SMS receipt record to filter through to the middleware which only occurs once they become due for their next scheduled vaccination.
+
+For example, the following child has no SMS receipt record, but this is likely due to them having no further scheduled vaccinations at the site. The result being that the corresponding SMS receipt date never had an opportunity to be updated in the middleware.
 
 ```{r}
 dat_all |>
@@ -101,11 +128,18 @@ dat_all |>
   select(age, date_sms_due, date_sms_rec, date_vax_due, date_vax_rec, tt_vax_cens, vax_rec_ot)
 ```
 
-The reported proportions of SMS's received is likely an undercount.
+
+The fact that some information does not filter through to the middleware until a child becomes due for the subsequent vaccination means that vaccinations due towards the end of the study were more likely to have no evidence of SMS receipt. For example, if a child were due for their 18 month vaccination on 2022-01-01 and did not receive it on-time, then they do not re-enter the system until they are due for their 48 month vaccination on 2024-07-01. However, the system was switched off prior to this date. Therefore, the evidence of SMS receipt would have never been obtained by the middleware system. Alternatively, if the participant had been vaccinated on time, an SMS receipt record would have been recorded in the middleware due to the change in the SmartVax record.
+
+For these reasons, the proportion of scheduled SMS's which have a corresponding record of receipt is likely an undercount of the number of SMS's actually received. Even when no evidence of receipt was collected in the middleware, it is likely that an SMS had been sent (unless there was a system outage at the site at the scheduled time, or the vaccination was recieved prior to the scheduled SMS date), but there was no opportunity for the receipt record to filter through to the middleware database due to the timing of the vaccination receipt, subsequent scheduled vaccinations, and switch off of the system. Due to these limitations, the analyses due not attempt to take into account information on SMS receipts.
+
+### Specific clinic issues
+
+Clinic GUI was unable to provide vaccinations from about 2023-01-01 due to no general practioner available on site. For any vaccinations due after this date, vaccination could not have possibly been provided at the site. Despite this, the site remained open enrolment beyond this date as trial personnel were not made aware of the issue until months later when it was observed during trial monitoring that no vaccinations had been received at the site for some time.  Enrolment was eventually closed at the site on xxxx-xx-xx.
 
 ### Analysis sets
 
-#### Index vaccination
+#### Index vaccinations
 
 To be eligible to receive an SMS messages, the child needs to have not received the vaccination earlier than 14 days before the due date. A very common occurence for the 2-month vaccination schedule is to receive these at 6-weeks. Therefore, very few of the 2-month occassions are eligible to actually receive an SMS message.
 
@@ -120,13 +154,17 @@ An issue with 2. (which was the pre-specified approach) is it introduces selecti
 
 Given both options have flaws, I've chosen to consider at both 1. and 2. as a basis of analysis for the index vaccinations without assuming a preference for either. However, note that the interim analyses took approach 2., and therefore it was those analyses which drove the response adaptive randomisation. To distinguish between 1. and 2., in what follows I refer to 1. as *first* vaccination and 2. as *index* vaccination.
 
-#### Contemporaneous to control
+#### Vaccinations contemporaneous to control
 
 The control arm (no SMS) was dropped from the trial on 2021-12-17 following the 3rd interim analysis. A separate analysis is performed which only includes vaccination occasions which were contemporaneous to the control arm, that is, only vaccination occasions which were due in the SmartVax system no more than 28 days after 2021-12-17.
 
+#### All vaccination occasions
+
+The primary analysis specified it would consider only first vaccination occasions. As a secondary analysis we consider *all* vaccination occasions for every parent and child. Both of the previous analysis sets are considered: 1) all vaccinations irrespective of whether it was earlier than 14 days before the due date, 2) only occasions where vaccination had not been been received by 14 days before the due date. For vaccinations contemporaneous with control, we consider all vaccinations for only those parents who were first randomised whilst the control arm was still available.
+
 ## Statistical Analyses
 
-The primary outcome was on time vaccination, defined as vaccination occuring within 28 days of the scheduled due date. A secondary outcome was time to vaccination.
+The primary outcome was on time vaccination, defined as vaccination occuring within 28 days of the scheduled due date. A secondary outcome was time to vaccination relative to the scheduled due date.
 
 ### On-time vaccination analyses
 
@@ -152,8 +190,6 @@ The design matrix for treatments and age use orthonormal contrasts. The $\beta_1
 To summarise the effect of treatment we report on the change in conditional log-odds of on-time vaccination relative to the no SMS group for each SMS arm.
 
 ### Time to vaccination analyses
-
-#### Primary
 
 The SAP specified that we would analyse time to vaccination from -14 days to 42 days. Due to limitations of the data, this specified timing results in overlap of the 2, 4, and 6 month scheduled vaccinations, for example, a vaccination receipt which occurs at day 39 after a 2-month due date could correspoind to day -20 for the 4-month. Our processing assumes that the vaccination which occurs with 28 days either side of the due date corresponds to the scheduled vaccination. Therefore, it was deemed more appropriate to instead consider time to vaccination from -28 days to 28 days for first vaccinations, and for -14 days to 28 days for index vaccinations with censoring after day 28 rather than after day 42.
 
@@ -189,53 +225,97 @@ where $Z$ denotes the penalised spline basis matrix which is constant across all
 
 Due to the computational demand, these models were estimated by running 8 chains for a reduced total of 500 iterations, with 250 warm-up and 250 sampling, resulting in 2,000 posterior draws per model.
 
-#### Supplementary
+### Reduced models
 
-As a supplementary analysis the results from a piecewise-constant hazard model are also reported. Follow-up time (treated as discrete days) was partitioned into six intervals as $\{(-29, -15], (-15, -8], (-8, -1], (-1, 6], (6, 13], (13, 28]\}$ with an age-specific constant baseline hazard assumed to hold within each interval. The interventions are modelled as time-varying, with effect only taking hold in intervals which occur after the message timing.
+In the above models it's assumed that all SMS framing/timing combinations have distinct effects. It was deemed plausible that *any* message may have approximately the same effect irrespective of the framing and perhaps irrespective of the timing. Exploratory models enforced shared effects across all SMS framings specific to a timing, and across all SMS framing/timing combinations for comparison with the primary model.
 
-The vaccination time for infant $i$, denoted $t_i$, is then modelled as
+### Age-specific effects
 
-$$
-\begin{aligned}
-h(t_i) &= \lambda_j\mathbb{1}_{(s_{j-1}, s_j]}(t_i)\exp(\eta_{ij})), \quad j=1,\ldots, 6 \\
-H(t_i) &= \int_0^{t_i} h(t_i)\mathrm{d}u \\
-&= \sum_{j=1}^J ... \\
-S(t_i) &= \exp(-H(t_i))
-\end{aligned}
-$$
-
+In addition to the models previously described, models which allowed for age-specific effects were investigated. In these models we specify $x_{\text{arm}_i}^\mathsf{T}\beta_{\text{age}_i}$ for whichever design matrix $X$ was under consideration.
 
 # Results
 
-## Index Vaccinations (allowing for early receipts)
+## Parents, children, and scheduled vaccinations
 
-The current section reports on *first vaccinations* which are just the first scheduled vaccination for a parent following randomisation. This occasion is included in the analysis set, irrespective of whether the parent could have received the SMS message or not (because they were vaccinated too early to have received any of the available SMS timings).
+After initial data processing which removed any parent and children identifiers with clear issues of inconsistencies there were 10,002 unique parents (identifiers [IDs]) included in the study and 11,576 children (IDs) with at least one scheduled vaccination between 2021-02-04 and 2024-03-25. In total there were 22,916 scheduled vaccinations. Amongst the 10,002 retained parents, 8,545 (85%) had one corresponding child, 1,344 (13%) had two, 103 (1%) had three, and 10 (0%) had four.
 
-### Vaccination due dates
+There were 9,996 "first scheduled vaccinations". This is 6 fewer than the total number of randomised parents because for 6 children, the same child had two distinct parent ID's over the course of their vaccinations. For example, for a given child, parent 1 may have been listed for their first vaccination, but parent 2 listed for their second vaccination. In these cases, only one parent is included. There were 28 parents where two children had a first scheduled vaccination on the same day (assumed to be twins). In these cases, one child was selected at random.
 
-Due dates of these first vaccinations are shown in @fig-enrolment-total-first. Due dates by scheduled vaccination age are shown in @fig-enrolment-age-first. Many of the early first vaccinations were for 12 and 18 month occasions, but over time, 2 month and 48 month became predominant.
+Due dates of scheduled vaccinations are shown in @fig-due-dates-all and stratified by age in @fig-due-dates-all-age. Total vaccinations by age are shown in @fig-due-vaccinations-all-age. Overall, most vaccinations were for 48 month occasions. As the system was first activated at clinics, many of the early first vaccination encounters were for 12 and 18 month occasions, but overall, most first scheduled occasions were for either 2 month or 48 month occasions.
 
-![Monthly (bar) and cumulative (line) first vaccination due dates.](../out/primary/figures/enrolment-total-first){#fig-enrolment-total-first}
+Due dates stratified by clinic are shown in @fig-due-dates-all-clinic. Total vaccinations by clinic are shown in @fig-due-vaccinations-all-clinic. Four clinics comprised approximately 50% of all scheduled vaccinations.
 
-![Monthly (bar) and cumulative (line) first vaccination due dates by scheduled age of vaccination (months).](../out/primary/figures/enrolment-age-first){#fig-enrolment-age-first}
+![Monthly (bar) and cumulative (line) vaccination due dates. Light grey bars indicate total number of scheduled vaccinations and dark grey bars number of first scheduled vaccinations.](../out/primary/figures/due-dates-all){#fig-due-dates-all}
 
-### Trial arm allocations
+![Monthly (bar) and cumulative (line) vaccination due dates by scheduled age of vaccination (months). Light grey bars indicate total number of scheduled vaccinations and dark grey bars number of first scheduled vaccinations.](../out/primary/figures/due-dates-all-age){#fig-due-dates-all-age}
 
-Due to response adaptive randomisation, the target allocations to the available interventions changed over the course of the trial following each of the 16 interim analyses. The number of due vaccinations assigned to each arm by month are in @fig-allocations-first. The control arm was dropped on 2021-12-17 meaning that there were no control arm vaccinations due after 2022-01-14.
+![Total (light grey) and first (dark grey) scheduled vaccinations by age (months). Numbers display proportion of total vaccinations and first vaccinations in each scheduled vaccination age.](../out/primary/figures/due-vaccinations-all-age){#fig-due-vaccinations-all-age}
 
-![Number of due vaccinations assigned to each arm of the trial.](../out/primary/figures/allocations-first){#fig-allocations-first}
+![Monthly (bar) and cumulative (line) vaccination due dates by clinic. Light grey bars indicate total number of scheduled vaccinations and dark grey bars number of first scheduled vaccinations.](../out/primary/figures/due-dates-all-clinic){#fig-due-dates-all-clinic}
+
+![Total (light grey) and first (dark grey) scheduled vaccinations by clinic. Numbers display proportion of total vaccinations and first vaccinations at each clinic.](../out/primary/figures/due-vaccinations-all-clinic){#fig-due-vaccinations-all-clinic}
 
 \clearpage
 
-### Receipt of SMS messages
+## Text message intervention allocations
 
-The proportion of first vaccinations where a SMS receipt date was recorded are shown in @fig-sms-receipts-first. SMS receipts are not expected to be at 100% due to early vaccinations and system outages. Due to early vaccinations, only around half or fewer 2 month vaccination occasions received an SMS. As to be expected, the proportion of occasions assigned to the 7 days after due date timing that received in SMS is substantially lower than the other timings. No participants in the control group had a record of having received an SMS message.
+The number and proportion of scheduled vaccinations assigned to each intervention are shown in @fig-due-vaccinations-all-arm. Intervention assignment occurs at the parent level, so the proportions amongst first vaccinations indicate the proportion of parents assigned to each SMS combination.
 
-Most of the vaccinations with no SMS record were due to vaccination occuring before the SMS was due to be sent [@fig-sms-receipts-type-first]. The remaining occasions have no record of receipt due to either system limitations (see data details), or system outages.
+![Number and proportion of scheduled vaccinations by assigned SMS intervention. Light grey bars indicate total number of scheduled vaccinations and dark grey bars number of first scheduled vaccinations.](../out/primary/figures/due-vaccinations-all-arm){#fig-due-vaccinations-all-arm}
 
-![Proportion of scheduled vaccinations where a SMS receipt date was recorded by assigned SMS timing and age of vaccination.](../out/primary/figures/sms-receipts-first){#fig-sms-receipts-first}
+Due to response adaptive randomisation, the target allocations to the available interventions changed over the course of the trial following each of the 16 interim analyses.  The number of scheduled vaccinations assigned to each intervention by due date are shown in @fig-due-vaccinations-all-arm-time. The control arm was dropped on 2021-12-17 meaning that there were no control arm vaccinations due after 2022-01-14.
 
-![Proportion of scheduled vaccinations which where the SMS was: received, not received due to vaccination before the SMS due date, not received for unknown reason.](../out/primary/figures/sms-receipts-type-first){#fig-sms-receipts-type-first}
+![Vaccination due dates (monthly) by assigned SMS intervention. Light grey bars indicate total number of scheduled vaccinations and dark grey bars number of first scheduled vaccinations.](../out/primary/figures/due-vaccinations-all-arm-time){#fig-due-vaccinations-all-arm-time}
+
+The number of vaccinations by age are shown in @fig-due-vaccinations-all-arm-age. Most first scheduled vaccinations were for 2 month or 48 month. Generally, all SMS combinations had similar distribution of vaccination ages.
+
+![Number and proportion of scheduled vaccinations by vaccination age for each SMS intervention. Light grey bars indicate total number of scheduled vaccinations and dark grey bars number of first scheduled vaccinations.](../out/primary/figures/due-vaccinations-all-arm-age){#fig-due-vaccinations-all-arm-age}
+
+Due to the timing of site initiations, not all clinics had scheduled vaccinations assigned to all SMS interventions. In particular, some sites were initiated after closure of the no SMS arm. The distribution of SMS interventions within each clinic are in @fig-due-vaccinations-all-arm-clinic.
+
+![Proportion of all scheduled vaccinations assigned to each SMS intervention by clinic.](../out/primary/figures/due-vaccinations-all-arm-clinic){#fig-due-vaccinations-all-arm-clinic}
+
+\clearpage
+
+## Text message receipts
+
+The proportion of scheduled vaccination occasions (excluding occasions assigned to the no SMS option) with a record of SMS receipt are shown in @fig-sms-receipts-all. Messages were not sent if vaccination occurred prior to the scheduled SMS date. Due to system limitations, vaccinations scheduled closer to the date of system shutdown may be missing an SMS receipt record as observed in @fig-sms-receipts-all-time. The 18 month scheduled vaccinations are particularly affected due to the time this and the 48 month occasions. In most cases, it's expected that messages were received irrespective of a receipt record unless a system outage had occurred on site during the scheduled send date.
+
+![Proportion of scheduled vaccinations with a record of SMS receipt by assigned SMS timing and age of scheduled vaccination.](../out/primary/figures/sms-receipts-all){#fig-sms-receipts-all}
+
+![Proportion of all scheduled vaccinations with a record of SMS receipt by assigned SMS timing and age of scheduled vaccination and due date.](../out/primary/figures/sms-receipts-all-time.pdf){#fig-sms-receipts-all-time}
+
+\clearpage
+
+## Timing of vaccination receipts
+
+Empirical discrete hazard and cumulative vaccinations by scheduled age of vaccination are dispalyed in @fig-empirical-hazard-vaccination-all. The proportion of vaccinations occuring by day 28 were low for the older ages. The 2-month vaccinations were often received at 6 to 7 weeks of age, earlier than the scheduled SMS timings. The proportion of on-time vaccinations are given in `\autoref{tbl-vax-ontime-timing-all}`{=latex}.
+
+![Empirical discrete hazard and cumulative vaccinations by scheduled age of vaccination for all vaccination occasions relative to the scheduled due date (day 0) censored at day 28. Vertical dotted lines indicate the available SMS timings: day -14, day 0, and day 7.](../out/primary/figures/empirical-hazard-vaccination-all){#fig-empirical-hazard-vaccination-all}
+
+```{=latex}
+\input{../out/primary/tables/vax-ontime-timing-all.tex}
+```
+
+\clearpage
+
+## Primary Analysis: index vaccinations
+
+This section reports on the primary analysis for on time vaccinations restricted to only first vaccinations. 
+
+Posterior summaries for the conditional treatment effects are reported in `\autoref{tbl-posterior-odds-trt-first}`{=latex} and @fig-vax-ontime-odds-arm-first. Posterior summaries for the epoch, clinic, and age effects are shown in @fig-vax-ontime-odds-epoch-clinic-age-first.
+
+The highest posterior median effects were of -14 days timing with positive framing and 0 days timing with social benefits framing, however, all SMS message options were similar in the magnitude of their effect on the log-odds of on-time vaccination. On average, any SMS message resulted in increased odds of on-time vaccination (@fig-vax-ontime-logodds-additive-interaction-first).
+
+![Posterior conditional odds ratio effect of SMS intervention (relative to control). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-first){#fig-vax-ontime-odds-arm-first}
+
+```{=latex}
+\input{../out/primary/tables/posterior-odds-trt-first.tex}
+```
+
+![Posterior conditional odds ratio effect of epoch (relative to most recent), clinic, and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-age-first){#fig-vax-ontime-odds-epoch-clinic-age-first}
+
+![Posterior summaries of additive conditional log-odds effects of SMS interventions.](../out/primary/figures/vax-ontime-logodds-additive-interaction-first){#fig-vax-ontime-logodds-additive-interaction-first}
 
 \clearpage
 
@@ -251,9 +331,7 @@ The values for specific timings are not directly comparable with the control gro
 
 ![Cumulative proportion of children vaccinated by days from due date (-28 to 28 days), assigned SMS timing, and scheduled age of vaccination for first vaccination occasions which were contemporaneous with control.](../out/primary/figures/time-to-vax-first-contemporaneous){#fig-time-to-vax-first-contemporaneous}
 
-```{=latex}
-\input{../out/primary/tables/vax-ontime-timing-first.tex}
-```
+
 
 ```{=latex}
 \input{../out/primary/tables/vax-ontime-timing-first-cc.tex}
@@ -269,19 +347,10 @@ The values for specific timings are not directly comparable with the control gro
 
 ### Model for on time vaccination
 
-This section reports on the primary analysis for on time vaccinations using first vaccination as the index. Posterior summaries for the conditional treatment effects are reported in `\autoref{tbl-posterior-odds-trt-first}`{=latex} and @fig-vax-ontime-odds-arm-age-first. Posterior summaries for the epoch and clinic effects are shown in @fig-vax-ontime-odds-epoch-clinic-first. Marginal posterior predictive summaries are shown in @fig-vax-ontime-postpred-first for each model covariate.
 
-The highest posterior median effects were of -14 days timing with positive framing and 0 days timing with social benefits framing, however, all SMS message options were similar in the magnitude of their effect on the log-odds of on-time vaccination. On average, any SMS message resulted in increased odds of on-time vaccination (@fig-vax-ontime-logodds-additive-interaction-first).
 
 The sample-standardised proportion of on-time vaccinations under each intervention, stratified by age, are shown in 
 
-```{=latex}
-\input{../out/primary/tables/posterior-odds-trt-first.tex}
-```
-
-![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-age-first){#fig-vax-ontime-odds-arm-age-first}
-
-![Posterior odds ratio for effect of arm (relative to control) and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-first){#fig-vax-ontime-odds-epoch-clinic-first}
 
 ![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-first.pdf){#fig-vax-ontime-postpred-first}
 
@@ -310,6 +379,12 @@ This indicates why the control arm was dropped from the trial, as two SMS messag
 ![Posterior predcitive distributions by model terms. Red circles indicate sample values.](../out/primary/figures/vax-ontime-postpred-first-cc.pdf){#fig-vax-ontime-postpred-first-cc}
 
 \clearpage
+
+#### Age-varying effects
+
+The pre-specified primary model assumed shared effects of the interventions across all vaccination ages. This assumption may be flawed due to better parental compliance with on-time vaccinations during early infancy. Parents are likely to be more motivated to keep vaccinations up-to-date leaving little possibility for benefit on timeliness of early scheduled vaccinations.
+
+## All vaccination occasions
 
 ### Model for time to vaccination
 
@@ -430,3 +505,7 @@ This section reports on the primary analysis for on time vaccinations.
 ![Posterior odds ratio for effect of each arm. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-arm-index-cc){#fig-vax-tte-odds-arm-index-cc}
 
 ![Posterior odds ratio for effect of epoch and clinic. Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/time-to-event/figures/vax-tte-odds-epoch-clinic-index-cc){#fig-vax-tte-odds-epoch-clinic-index-cc}
+
+\clearpage
+
+# Appendix {.unnumbered}
