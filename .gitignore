@@ -12,3 +12,5 @@
 _output
 /data
 /out
+*_files/
+*_cache/
