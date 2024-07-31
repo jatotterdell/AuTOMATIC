@@ -262,14 +262,9 @@ dat <- dat |>
   mutate(
     # Negative censoring, unlikely to receive a vaccine more than 1 month before it's due...
     # Usually negatives are due to a previous vax, e.g. 48-month receipt date is actually for 18-month vaccine
-    tt_cens_neg = interval(date_vax_due, date_vax_due - months(1)) %/% days(1),
+    tt_cens_neg = -28,
     # Apply censoring to time-to-vax
     tt_vax_cens = if_else(between(tt_vax, tt_cens_neg, tt_cens_pos), tt_vax, NA_real_),
-    tt_vax_cens2 = case_when(
-      age == 2 & between(tt_vax, -21, tt_cens_pos) ~ tt_vax,
-      age != 2 & between(tt_vax, -14, tt_cens_pos) ~ tt_vax,
-      TRUE ~ NA_real_
-    ),
     # Any vax received?
     vax_rec = if_else(!is.na(tt_vax_cens), 1, 0),
     # Vax received on time?
@@ -278,11 +273,6 @@ dat <- dat |>
     vax_rec_ot = case_when(
       is.na(tt_vax_cens) ~ 0,
       between(tt_vax_cens, -28, 28) ~ 1,
-      TRUE ~ 0
-    ),
-    vax_rec_ot2 = case_when(
-      is.na(tt_vax_cens2) ~ 0,
-      tt_vax_cens2 <= 28 ~ 1,
       TRUE ~ 0
     )
   ) |>

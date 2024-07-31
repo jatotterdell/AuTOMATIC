@@ -68,7 +68,7 @@ dat_analysis <- dat_analysis |>
 dat_analysis <- left_join(
   dat_analysis,
   dat_analysis |>
-    filter(!((!is.na(tt_vax) & tt_vax_cens < -14))) |>
+    filter(!((!is.na(tt_vax_cens) & tt_vax_cens < -14))) |>
     mutate(vax_index_child = date_vax_due == min(date_vax_due), .by = c(child_id)) |>
     mutate(vax_index_parent = date_vax_due == min(date_vax_due), .by = c(parent_id)) |>
     mutate(vax_index = vax_index_parent & vax_index_child) |>
