@@ -4,6 +4,7 @@ library(qs)
 library(cmdstanr)
 library(posterior)
 library(mgcv)
+library(splines2)
 
 options(mc.cores = 12)
 readRenviron(".env")
@@ -36,9 +37,10 @@ dat_all <- dat_all |>
     parent = as.numeric(fct_inorder(parent_id)),
     agegrp = as.numeric(factor(age)),
     clinic = as.numeric(factor(clinic_id)),
-    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+    # epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1,
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% (28*4) + 1
   ) |>
-  mutate(epoch = if_else(epoch > 41, 41, epoch))
+  mutate(epoch = if_else(epoch > 10, 10, epoch))
 
 dat_index <- dat_all |>
   filter(vax_index) |>
@@ -114,6 +116,7 @@ epoch_label <- dat_all |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 
+B <- bSpline(1:41, knots = c(11, 21, 31), intercept = FALSE)
 
 # Model ----
 make_model_3_data <- function(dat, tt_seq, k) {
@@ -276,34 +279,38 @@ make_model_data <- function(dat_tte, tt_seq, k, tt = 1) {
 }
 
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
+stanmod2 <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age2.stan"))
 stanmod_noepoch <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-no-epoch.stan"))
 
-dd_noepoch <- make_model_data(dat_index_tte_noepoch, tte_seq, 8, 15)
-dd_noepoch <- dd_noepoch[!grepl("epoch", names(dd_noepoch))]
+# dd_noepoch <- make_model_data(dat_index_tte_noepoch, tte_seq, 8, 15)
+# dd_noepoch <- dd_noepoch[!grepl("epoch", names(dd_noepoch))]
 
-fit <- stanmod_noepoch$sample(
-  data = dd_noepoch,
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 250,
-  iter_sampling = 250,
-  adapt_delta = 0.95,
-  refresh = 10
-)
-fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch.rds"))
-saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-data.rds"))
+# fit <- stanmod_noepoch$sample(
+#   data = dd_noepoch,
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 250,
+#   iter_sampling = 250,
+#   adapt_delta = 0.95,
+#   refresh = 10
+# )
+# fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch.rds"))
+# saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-data.rds"))
 
 dd <- make_model_data(dat_index_tte, tte_seq, 8, 15)
 dd$epoch <- dat_index_tte$epoch
-dd$N_epochs <- max(dd$epoch)
+dd$N_epochs <- 10
 dd$sd_epoch <- 1
+# To simplify model, specify calendar time as spline
+# dd$E <- B[dat_index_tte$epoch, ]
+# dd$ncE <- ncol(E)
 
 fit <- stanmod$sample(
   data = dd,
   seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
+  chains = 4,
+  parallel_chains = 4,
   iter_warmup = 250,
   iter_sampling = 250,
   adapt_delta = 0.95,
@@ -311,3 +318,19 @@ fit <- stanmod$sample(
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-data.rds"))
+
+
+# Age-specific effect
+stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-varying.stan"))
+fit <- stanmod$sample(
+  data = dd,
+  seed = 98157,
+  chains = 4,
+  parallel_chains = 4,
+  iter_warmup = 250,
+  iter_sampling = 250,
+  adapt_delta = 0.95,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-varying.rds"))
+saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-varying-data.rds"))
