@@ -44,7 +44,7 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
-  filter(!((!is.na(tt_vax) & tt_vax_cens < -14)))
+  filter(sms_eligible)
 
 arm_labels <- get_intervention_map() |>
   mutate(
@@ -62,7 +62,6 @@ arm_labels <- get_intervention_map() |>
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat <- dat_all |>
-  filter(parent_id != "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |>
   arrange(date_vax_due) |>
   mutate(
     id = seq_len(n()),

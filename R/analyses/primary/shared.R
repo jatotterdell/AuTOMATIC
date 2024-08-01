@@ -371,25 +371,29 @@ table_by_age_arm_timing <- function(dat) {
     group_by(age = fct_inorder(paste0(age, " months")), Timing = tim_fac) |>
     summarise(
       "Assigned\n " = n(),
-      "Vaccinated on time" = sprintf("%i (%.2f)", sum(vax_rec_ot, na.rm = TRUE), mean(vax_rec_ot, na.rm = TRUE)),
+      "Vaccinated on time" = sprintf(
+        "%s (%.2f)",
+        prettyNum(sum(vax_rec_ot, na.rm = TRUE), big.mark = ","),
+        mean(vax_rec_ot, na.rm = TRUE)
+      ),
       "[-28, -14)" = sprintf(
-        "%i (%.2f)",
-        sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE),
+        "%s (%.2f)",
+        prettyNum(sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
         mean(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE)
       ),
       "[-14, 0)" = sprintf(
-        "%i (%.2f)",
-        sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE),
+        "%s (%.2f)",
+        prettyNum(sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
         mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
       ),
       "[0, 7)" = sprintf(
-        "%i (%.2f)",
-        sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE),
+        "%s (%.2f)",
+        prettyNum(sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
         mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
       ),
       "[7, 28]" = sprintf(
-        "%i (%.2f)",
-        sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE),
+        "%s (%.2f)",
+        prettyNum(sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
         mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
       ),
       .groups = "drop"
@@ -407,7 +411,11 @@ table_by_age_arm_timing_framing <- function(dat) {
     group_by(age = fct_inorder(paste0(age, " months")), Timing = tim_fac, Framing = frm_fac) |>
     summarise(
       "Assigned\n " = n(),
-      "Vaccinated on time" = sprintf("%i (%.2f)", sum(vax_rec_ot, na.rm = TRUE), mean(vax_rec_ot, na.rm = TRUE)),
+      "Vaccinated on time" = sprintf(
+        "%i (%.2f)",
+        sum(vax_rec_ot, na.rm = TRUE),
+        mean(vax_rec_ot, na.rm = TRUE)
+      ),
       "[-28, -14)" = sprintf(
         "%i (%.2f)",
         sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE),

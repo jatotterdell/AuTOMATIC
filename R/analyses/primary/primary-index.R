@@ -54,10 +54,11 @@ arm_labels <- get_intervention_map() |>
   )
 
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+
 dat <- dat_all |>
   filter(vax_index) |>
-  # Some parents have duplicate "index" vaccines, presumably twins
-  # just take one of them
+  # Some parents have duplicate "index" vaccines, presumably twins which have come through
+  # or some other issue with ID's. I just take one of them
   filter(row_number() == 1, .by = parent_id) |>
   arrange(date_vax_due) |>
   mutate(
@@ -209,4 +210,36 @@ if (refit_model) {
     adapt_delta = 0.98
   )
   fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-age.rds"))
+}
+
+# Age-varying shared treatment effect ----
+if (refit_model) {
+  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+  stanmod <- cmdstan_model(age_mod_pth)
+  fit <- stanmod$sample(
+    data = standat_log_sens2,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 2500,
+    adapt_delta = 0.97
+  )
+  fit$save_object(file.path(out_mods, "primary-model-index-age-sens2.rds"))
+}
+
+# Age-varying timing-shared treatment effect ----
+if (refit_model) {
+  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+  stanmod <- cmdstan_model(age_mod_pth)
+  fit <- stanmod$sample(
+    data = standat_log_sens4,
+    seed = 71245,
+    chains = 8,
+    parallel_chains = 8,
+    iter_warmup = 500,
+    iter_sampling = 2500,
+    adapt_delta = 0.97
+  )
+  fit$save_object(file.path(out_mods, "primary-model-index-age-sens4.rds"))
 }
