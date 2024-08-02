@@ -872,7 +872,7 @@ ggsave(
   p_cf,
   device = cairo_pdf,
   dpi = 144,
-  height = 4,
+  height = 2,
   width = 6
 )
 p_cf
@@ -913,6 +913,7 @@ p_cf <- dat_log_cf |>
   mutate(dif = cf - cf[1]) |>
   mutate(arm = as.numeric(arm)) |>
   left_join(arm_labels, by = "arm") |>
+  filter(tim_fac != "None") |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
   stat_pointinterval(point_size = 1.5) +
@@ -928,7 +929,7 @@ ggsave(
   p_cf,
   device = cairo_pdf,
   dpi = 144,
-  height = 4,
+  height = 2,
   width = 3
 )
 p_cf
@@ -1215,6 +1216,7 @@ p_cf <- dat_log_cf |>
   mutate(dif = cf - cf[1]) |>
   mutate(arm = as.numeric(arm)) |>
   left_join(arm_labels, by = "arm") |>
+  filter(tim_fac != "None") |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
   stat_pointinterval(point_size = 1.5) +
@@ -1705,7 +1707,6 @@ ppc |>
 ```
 
 ## Reduced Model Results - Age-varying shared intervention
-
 
 ```{r}
 #| label: model-age-specific-shared

@@ -122,7 +122,6 @@ epoch_label <- dat |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 
-
 tte_seq <- seq(-28, 28, 1)
 tte_seq_id <- expand_grid(id = dat$id, time = tte_seq)
 tte_limit <- 28
@@ -183,20 +182,6 @@ dat_tte_ex <- dat |>
   filter(
     !(age %in% 1:2 & time > 28)
   )
-```
-
-# Data
-
-## Issues
-
-It looks like there may an issue with one of the parent ID's at the MMH site. The following parent who is associated with 10 child ID's with due dates all around the same time. I assume that this may have been a system issue.
-
-```{r}
-dat_all |>
-  filter(parent_id == "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |>
-  select(parent_id, child_id, age, date_vax_due, date_vax_rec) |>
-  arrange(date_vax_due) |>
-  print(n = Inf)
 ```
 
 # Descriptive Summaries
@@ -1187,6 +1172,34 @@ ggplot(pdat, aes(mnth)) +
   )
 ```
 
+```{r}
+pdat <- dat |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot),
+    p = y / n,
+    .by = c(age, clinic_id)
+  ) |>
+  mutate(age = factor(age)) |>
+  arrange(clinic_id, age)
+p <- pdat |>
+  ggplot(aes(age, p)) +
+  facet_wrap( ~ clinic_id) +
+  geom_point() +
+  labs(x = "Age (months)", y = "Proportion on-time")
+
+ggsave(
+  file.path(out_figs, "vax-ontime-clinic.pdf"),
+  p,
+  dpi = 144,
+  width = 6,
+  height = 3,
+  device = cairo_pdf
+)
+
+p
+```
+
 ## Parent and vaccinations
 
 For any selected parent, what proportion of corresponding vaccinations are received on time? We know that if a 2-month vaccination is missed, then the child will drop out of the SmartVax system. It seems natural to expect that, for those who do not drop out of the system, it is more likely that subsequent vaccinations are received.
@@ -1359,11 +1372,11 @@ p_params <- as_tibble(drws$beta_trt_c, rownames = "term") |>
   labs(x = "Median (95% CrI), conditional effect on log-odds") +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
-p_or_1 <- p_arm | p_age
-p_or_2 <- p_epoch | p_clinic
+p_or_1 <- p_arm
+p_or_2 <- p_epoch | (p_clinic / p_age)
 
 ggsave(
-  file.path(out_figs, "vax-ontime-odds-arm-age-all.pdf"),
+  file.path(out_figs, "vax-ontime-odds-arm-all.pdf"),
   p_or_1,
   device = cairo_pdf,
   dpi = 144,
@@ -1371,7 +1384,7 @@ ggsave(
   width = 6
 )
 ggsave(
-  file.path(out_figs, "vax-ontime-odds-epoch-clinic-all.pdf"),
+  file.path(out_figs, "vax-ontime-odds-epoch-clinic-age-all.pdf"),
   p_or_2,
   device = cairo_pdf,
   dpi = 144,

@@ -25,6 +25,7 @@ library(bayesplot)
 library(ggdist)
 library(patchwork)
 library(ggh4x)
+library(ggrepel)
 
 # Tables
 library(gt)
@@ -42,10 +43,12 @@ if (!dir.exists(out_figs)) dir.create(out_figs)
 if (!dir.exists(out_tabs)) dir.create(out_tabs)
 if (!dir.exists(out_mods)) dir.create(out_mods)
 
+ff <- "Libertinus Serif"
+
 theme_set(
   theme_bw(
     base_size = 9,
-    base_family = "Libertinus Serif"
+    base_family = ff
   ) +
     theme(
       panel.grid.minor = element_blank(),
@@ -66,11 +69,14 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 #| code-summary: Load data
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
   arrange(date_vax_due) |>
-  filter(!((!is.na(tt_vax) & tt_vax_cens < -14)))
+  filter(sms_eligible)
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+dat_all_index <- dat_all |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id)
+
 
 dat <- dat_all |>
-  filter(parent_id != "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |>
   arrange(date_vax_due) |>
   mutate(
     id = seq_len(n()),
@@ -116,99 +122,283 @@ epoch_label <- dat |>
   summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
+
+
+tte_seq <- seq(-14, 28, 1)
+tte_seq_id <- expand_grid(id = dat$id, time = tte_seq)
+tte_limit <- 28
+tte_int <- c(-14, 0, 7)
+timings <- data.frame(
+  Timing = c("-14 days", "0 days", "7 days"),
+  day = c(-14, 0, 7)
+)
+dat_tte <- dat |>
+  select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(tte_seq_id, by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm, arm_active, age, control, framing, timing, clinic, epoch, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
 ```
 
 # Descriptive Summaries
 
-## Due dates
+```{r}
+age_dat_all <- dat_all |>
+  count(age) |>
+  mutate(p = n / sum(n)) |>
+  mutate(age = factor(age))
+age_dat_first <- dat_all_index |>
+  count(age) |>
+  mutate(p = n / sum(n)) |>
+  mutate(age = factor(age))
+
+p_age <- ggplot(age_dat_all, aes(age, n)) +
+  geom_col(fill = "grey70") +
+  geom_text(aes(label = sprintf("%.2f", p)), vjust = -.5, family = ff, size = 2.5) +
+  geom_col(data = age_dat_first, fill = "grey30") +
+  geom_text(
+    data = age_dat_first,
+    aes(label = sprintf("%.2f", p), y = 0), vjust = -.5, family = ff, size = 2.5, colour = "white"
+  ) +
+  scale_y_continuous("Scheduled vaccinations", breaks = seq(0, 5500, 500), limits = c(0, 5500)) +
+  labs(x = "Scheduled vaccination age (month)")
+p_age
+```
+
 
 ```{r}
-e_dat <- dat |>
-  select(date_vax_due) |>
-  summarise(n = n(), .by = date_vax_due) |>
-  complete(date_vax_due = full_seq(date_vax_due, 1), fill = list(n = 0)) |>
-  mutate(cn = cumsum(n))
+e_dat <- dat_all |>
+  select(clinic_id, date_vax_due) |>
+  summarise(n = n(), .by = c(clinic_id, date_vax_due)) |>
+  complete(clinic_id, date_vax_due = full_seq(date_vax_due, 1), fill = list(n = 0)) |>
+  mutate(cn = cumsum(n), .by = clinic_id)
+e_dat_first <- dat_all_index |>
+  select(clinic_id, date_vax_due) |>
+  summarise(n = n(), .by = c(clinic_id, date_vax_due)) |>
+  complete(clinic_id, date_vax_due = full_seq(date_vax_due, 1), fill = list(n = 0)) |>
+  mutate(cn = cumsum(n), .by = clinic_id)
 max_n <- max(e_dat$cn)
 e_dat_month <- dat |>
   transmute(
+    clinic_id,
     year_date_vax_due = year(date_vax_due),
     month_date_vax_due = month(date_vax_due),
     mnth_days = days_in_month(date_vax_due),
     floor_date_vax_due = floor_date(date_vax_due, "month")
   ) |>
   summarise(n = n(), .by = everything()) |>
-  mutate(cn = cumsum(n))
-max_n_month <- 800
+  mutate(cn = cumsum(n), .by = clinic_id)
+e_dat_month_first <- dat_all_index |>
+  transmute(
+    clinic_id,
+    year_date_vax_due = year(date_vax_due),
+    month_date_vax_due = month(date_vax_due),
+    mnth_days = days_in_month(date_vax_due),
+    floor_date_vax_due = floor_date(date_vax_due, "month")
+  ) |>
+  summarise(n = n(), .by = everything()) |>
+  mutate(cn = cumsum(n), .by = clinic_id)
+max_n_month <- max(e_dat_month$n)
 p_enrol <- e_dat |>
   ggplot() +
+  facet_wrap(vars(clinic_id), ncol = 4) +
   geom_rect(
     data = e_dat_month,
     aes(
       xmin = floor_date_vax_due, xmax = floor_date_vax_due + mnth_days,
       ymin = 0, ymax = n
-    ), colour = "white", fill = "grey70", linewidth = 0.1
+    ), colour = "grey70", fill = "grey70", linewidth = 0.1
+  ) +
+  geom_rect(
+    data = e_dat_month_first,
+    aes(
+      xmin = floor_date_vax_due, xmax = floor_date_vax_due + mnth_days,
+      ymin = 0, ymax = n
+    ), colour = "grey30", fill = "grey30", linewidth = 0.1
   ) +
   geom_step(aes(date_vax_due, cn / max_n * max_n_month)) +
-  # geom_col(aes(y = nscale)) +
+  geom_step(data = e_dat_first, aes(date_vax_due, cn / max_n * max_n_month)) +
   scale_x_date(
     "Date vaccination due",
-    breaks = "2 months",
+    breaks = "4 months",
     limits = as_date(c("2021-02-01", "2024-04-01")),
     expand = c(0, 0)
   ) +
-  scale_y_continuous("Monthly index\nvaccinations(bars)",
-    breaks = seq(0, max_n_month, 100),
+  scale_y_continuous("Monthly vaccinations (bars)",
+    # breaks = seq(0, max_n_month, 100),
     labels = scales::comma,
     sec.axis = sec_axis(
       ~ max_n * . / max_n_month,
-      name = "Cumulative index\nvaccinations(line)",
-      breaks = seq(0, 21000, 1000)
+      name = "Cumulative vaccinations(lines)"
     )
   ) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
 p_enrol
 ```
 
-## Scheduled vaccination age
-
 ```{r}
-#| label: fig-vax-age
-#| fig-cap: Total number of vaccinations by age group.
-dat_all |>
-  summarise(n = n(), .by = age) |>
-  mutate(p = n / sum(n)) |>
-  arrange(age) |>
-  mutate(age = factor(age)) |>
-  ggplot(aes(age, p)) +
-  geom_col() +
-  labs(x = "Age (months)", y = "Proportion")
+clinic_dat_all <- dat_all |>
+  count(clinic_id) |>
+  mutate(p = n / sum(n))
+clinic_dat_first <- dat_all_index |>
+  count(clinic_id) |>
+  mutate(p = n / sum(n))
+
+p_clinic <- ggplot(clinic_dat_all, aes(clinic_id, n)) +
+  geom_col(fill = "grey70") +
+  # geom_text(aes(label = sprintf("%.2f", p)), vjust = -.5, family = ff, size = 2.5) +
+  geom_col(data = clinic_dat_first, fill = "grey30") +
+  # geom_text(
+  #   data = clinic_dat_first,
+  #   aes(label = sprintf("%.2f", p), y = 0), vjust = -.5, family = ff, size = 2.5, colour = "white"
+  # ) +
+  scale_y_continuous("Scheduled vaccinations", limits = c(0, 3500), breaks = seq(0, 3500, 500)) +
+  labs(x = "Scheduled vaccination age (month)")
+
+p_clinic
 ```
 
-## SMS receipts
+## Arm allocations
 
 ```{r}
-#| label: fig-sms-receipts-age
-#| fig-cap: SMS receipts by scheduled age of vaccination and SMS timing.
-#| fig-width: 8
-#| fig-height: 3
-p_sms_receipt_type <- plot_sms_receipts_type(dat)
-p_sms_receipt_type
+arm_dat_all <- dat_all |>
+  count(tim_fac, frm_fac) |>
+  mutate(p = n / sum(n))
+arm_dat_first <- dat_all_index |>
+  count(tim_fac, frm_fac) |>
+  mutate(p = n / sum(n))
+
+p_arm <- ggplot(arm_dat_all, aes(interaction(tim_fac, frm_fac), n)) +
+  # facet_grid(tim_fac ~ ., space = "free") +
+  geom_col(fill = "grey70") +
+  geom_text(aes(label = sprintf("%.2f", p)), vjust = -.5, family = ff, size = 2.5) +
+  geom_col(data = arm_dat_first, fill = "grey30") +
+  scale_y_continuous("Scheduled vaccinations", limits = c(0, 3000), breaks = seq(0, 3000, 500)) +
+  geom_text(data = arm_dat_first, aes(label = sprintf("%.2f", p)), vjust = -.5, family = ff, size = 2.5) +
+  labs(x = "SMS intervention framing and timing") +
+  scale_x_discrete(guide = guide_axis_nested())
+
+p_arm
 ```
+
 
 ## Timing of vaccinations
 
 ```{r}
+lifetable_age <- dat_tte |>
+  group_by(age, time) |>
+  summarise(n = sum(n), y = sum(y), .groups = "drop") |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  select(-Unvaccinated, -Probability) |>
+  pivot_longer(Hazard:Vaccinated) |>
+  ungroup() |>
+  left_join(age_label, by = c("age" = "agegrp"))
+p <- ggplot(lifetable_age, aes(time, value)) +
+  facet_grid2(name ~ age_lab, scales = "free_y") +
+  geom_step() +
+  geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
+  labs(x = "Days (relative to due date)", y = "Proportion/hazard", colour = "SMS timing") +
+  scale_x_continuous(breaks = seq(-28, 28, 14)) +
+  scale_y_continuous(n.breaks = 10) +
+  scale_colour_manual(values = c("black", cols)) +
+  theme(
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    legend.position = "bottom"
+  )
+
+p
+```
+
+
+```{r}
+tdat <- dat_all |>
+  arrange(age) |>
+  group_by(age = fct_inorder(paste0(age, " month"))) |>
+  summarise(
+    "Scheduled" = n(),
+    "Vaccinated on time" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(vax_rec_ot, na.rm = TRUE), big.mark = ","),
+      mean(vax_rec_ot, na.rm = TRUE)
+    ),
+    "[-28, -14)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[-14, 0)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[0, 7)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[7, 28]" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    .groups = "drop"
+  )
+tab <- tdat |>
+  gt(rowname_col = "age") |>
+  tab_spanner(label = "Vaccination timing (days)", columns = 4:7) |>
+  cols_align("right") |>
+  fmt_integer(2) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+
+tab
+```
+
+
+```{r}
 #| label: tbl-vax-ontime-timing
-#| tbl-cap: |
-#|    On-time vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.
+#| tbl-cap: On-time vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.
 tab <- table_by_age_arm_timing(dat)
+tab_out <- tab |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{On-time index vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing.}\\)",
+    r"(\\label{tbl-vax-ontime-timing-index})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _) |>
+  gsub("=", "*", x = _) # Fix pandoc issue which uses `=` instead of `*` in multi-row
+cat(tab_out, file = file.path(out_tabs, "vax-ontime-timing-all-index.tex"))
 tab
 ```
 
 ```{r}
 #| label: tbl-vax-ontime-timing-framing
-#| tbl-cap: |
-#|    On-time vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing and framing.
+#| tbl-cap: On-time vaccinations and vaccination timing by age of scheduled vaccination and assigned SMS timing and framing.
 tab <- table_by_age_arm_timing_framing(dat)
 tab
 ```
@@ -253,7 +443,6 @@ mcmc_trace(fit$draws("gamma_clinic"))
 
 :::
 
-
 ## Parameter Summaries
 
 ```{r}
@@ -262,16 +451,26 @@ mcmc_trace(fit$draws("gamma_clinic"))
 #| tbl-cap: |
 #|  Posterior summary of treatment odds ratio by SMS timing and framing.
 tab_trt <- table_posterior_trt(drws)
+tab_trt_out <- tab_trt |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{Posterior summary of treatment odds ratio by SMS timing and framing.}\\)",
+    r"(\\label{tbl-posterior-odds-trt-index-all})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab_trt_out, file = file.path(out_tabs, "posterior-odds-trt-all-index.tex"))
 tab_trt
 ```
 
 ```{r}
 #| label: posterior-odds-summary-figures
-#| code-summary: Generate posterior odds figures
 p_arm <- bind_cols(
   arm_labels,
   as_tibble(drws["lor"])
 ) |>
+  filter(tim_fac != "None") |>
   ggplot(aes(xdist = exp(lor), y = frm_fac)) +
   facet_grid(tim_fac ~ ., scales = "free_y", space = "free_y", switch = "y") +
   stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
@@ -336,23 +535,23 @@ p_params <- as_tibble(drws$beta_trt_c, rownames = "term") |>
   labs(x = "Median (95% CrI), conditional effect on log-odds") +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
-p_or_1 <- p_arm | p_age
-p_or_2 <- p_epoch | p_clinic
+p_or_1 <- p_arm
+p_or_2 <- p_epoch | (p_clinic / p_age)
 
 ggsave(
-  file.path(out_figs, "vax-ontime-odds-arm-age-all-index.pdf"),
+  file.path(out_figs, "vax-ontime-odds-arm-all-index.pdf"),
   p_or_1,
   device = cairo_pdf,
   dpi = 144,
-  height = 4,
-  width = 6
+  height = 2,
+  width = 4
 )
 ggsave(
-  file.path(out_figs, "vax-ontime-odds-epoch-clinic-all-index.pdf"),
+  file.path(out_figs, "vax-ontime-odds-epoch-clinic-age-all-index.pdf"),
   p_or_2,
   device = cairo_pdf,
   dpi = 144,
-  height = 4,
+  height = 5,
   width = 6
 )
 ggsave(
@@ -382,7 +581,6 @@ p_or_2
 #| fig-cap: Posterior summaries of additve arm terms.
 p_params
 ```
-
 
 ## Standardised comparison
 
@@ -458,15 +656,17 @@ dat_log_cf |>
 ```{r}
 #| label: fig-standardised-on-time-vaccination-diff
 #| fig-cap: Difference in overall standardised probability of on time vaccinations by study arm relative to no SMS.
-p_cf <- dat_log_cf |>
+d_cf <- dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n)))) |>
   pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
   mutate(dif = cf - cf[1]) |>
   mutate(arm = as.numeric(arm)) |>
   left_join(arm_labels, by = "arm") |>
+  filter(tim_fac != "None")
+p_cf <- d_cf |>
   ggplot(aes(y = frm_fac, xdist = dif)) +
   ggh4x::facet_grid2(tim_fac ~ ., scales = "free", space = "free_y", switch = "y") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   labs(
     x = "Difference in standardised proportion\nof on-time vaccination",
@@ -474,7 +674,21 @@ p_cf <- dat_log_cf |>
   ) +
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+
+ ggsave(
+  file.path(out_figs, "vax-ontime-cf-difference-all-index.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 4
+) 
+
 p_cf
+```
+
+```{r}
+d_cf
 ```
 
 ## Posterior Predictive
@@ -735,6 +949,16 @@ p_arm <- bind_cols(
   scale_y_discrete(limits = rev) +
   scale_x_log10(n.breaks = 6) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+
+ ggsave(
+  file.path(out_figs, "vax-ontime-odds-arm-index-all-age-varying.pdf"),
+  p_arm,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+
 p_arm
 ```
 
@@ -762,6 +986,16 @@ p_clinic <- bind_cols(
   labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
   scale_y_discrete(limits = rev) +
   scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
+
+ggsave(
+  file.path(out_figs, "vax-ontime-odds-epoch-clinic-index-all-age-varying.pdf"),
+  p_or_2,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+
 p_or_2 <- p_epoch | p_clinic
 p_or_2
 ```

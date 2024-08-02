@@ -86,6 +86,9 @@ dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome
 dat_first <- dat_all |>
   filter(vax_first) |>
   filter(row_number() == 1, .by = parent_id)
+dat_index <- dat_all |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id)
 
 # Setup time-to-event datasets
 tte_seq <- seq(-28, 28, 1)
@@ -135,6 +138,28 @@ dat_first_tte <- dat_first |>
   ) |>
   group_by(arm, arm_active, age, control, framing, timing, clinic, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
+  
+dat_index_tte <- dat_index |>
+  select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(filter(tte_seq_id, time >= -14), by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm, arm_active, age, control, framing, timing, clinic, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
 
 # Labelling
 clinic_label <- dat_all |>
@@ -158,7 +183,7 @@ epoch_label <- dat_all |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 ```
 
-## Vaccination age subgroup analyses
+# Vaccination age subgroup analyses
 
 The main analysis necessarily makes some strong modelling assumptions. One of these is the homogenous effect of clinic on the age-specific hazard, irrespective of the scheduled vaccination age. This assumption may be unlikely to hold as there is an indication of situations where on-time vaccinations differ substantially in some clinics only within a single age-group. 
 
@@ -175,6 +200,7 @@ Overall, results are usually consistent with what was observed elsewhere. Again,
 
 stanmod_noepoch <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-no-epoch.stan"))
 stanmod_parent_noepoch <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-noepoch.stan"))
+stanmod_noepoch_alt <- cmdstan_model(file.path("stan", "secondary", "tte-age-no-epoch.stan"))
 
 make_model_data_sub <- function(dat_tte, tt_seq, k, tt = 1) {
   timings <- get_intervention_map()$timing
@@ -233,7 +259,79 @@ make_model_data_sub <- function(dat_tte, tt_seq, k, tt = 1) {
     clinic = dat_tte$clinic,
     s = s,
     sd_trt = rep(1, ncol(X)),
-    sd_age = 1,
+    sd_age = 2.5,
+    sd_clinic = 1,
+    sd_time = 1
+  ))
+}
+
+make_model_data <- function(dat_tte, tt_seq, k, tt = 1) {
+  timings <- get_intervention_map()$timing
+  timings[1] <- 1
+
+  # Smooth term, low-rank thin-plate spline
+  sm <- smoothCon(s(t, k = k),
+    data = data.frame(t = tt_seq),
+    absorb.cons = TRUE,
+    diagonal.penalty = TRUE,
+    scale.penalty = FALSE,
+    modCon = 3
+  )[[1]]
+  ss <- smooth2random(sm, "", type = 2)
+  s <- ss$rand$Xr
+  x <- ss$Xf
+
+  # Age-specific intercept + linear term
+  Wage <- diag(1, 6)
+  Wdes <- cbind(1, x)
+  WdesL <- lapply(1:6,
+    function(i) {
+      kronecker(Wage[i, , drop = FALSE], Wdes)
+    })
+  W <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    WdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+  # Age-specific penalised terms
+  ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], s))
+  Z <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    ZdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  # Arm-specific term
+  Xdes <- rbind(0, diag(1, 12))
+  XtvtrtL <- lapply(
+    1:13,
+    function(i) {
+      cbind(
+        kronecker(tt_seq >= tte_int[timings[i]], Xdes[i, , drop = FALSE])
+      )
+    }
+  )
+  X <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    XtvtrtL[[dat_tte$arm[i] + 1]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  return(list(
+    N = nrow(X),
+    ncX = ncol(X),
+    ncW = ncol(W),
+    ncZ = ncol(Z),
+    nsW = 6,
+    S = ncol(s),
+    N_clinics = max(dat_tte$clinic),
+    y = dat_tte$y,
+    n = dat_tte$n,
+    age = dat_tte$age,
+    X = X,
+    W = W,
+    Z = Z,
+    Xdes = XtvtrtL,
+    Wdes = Wdes,
+    Zdes = s,
+    clinic = dat_tte$clinic,
+    s = s,
+    sd_trt = rep(1, ncol(X)),
+    sd_age = 2.5,
     sd_clinic = 1,
     sd_time = 1
   ))
@@ -334,6 +432,8 @@ summarise_vaccination <- function() {
     scale_y_continuous(breaks = seq(-0.1, 0.2, by = 0.05))
 }
 ```
+
+## First vaccinations
 
 ### 2-month vaccinations
 
@@ -507,84 +607,196 @@ plot_or_summary(res_age_6$drw)
 plot_reference_hazard(res_age_6$dat, res_age_6$drw, -14:28, sms_timing)
 ```
 
+## Index vaccinations
+
+### 2-month vaccinations
+
 ```{r}
-#| include: false
+#| label: fit-2-month-vax-index
+res_age_1 <- run_age_subgroup_analysis(dat_index_tte, 1, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_1$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-2-month-vax-posterior-odds-index
+#| fig-cap: Posterior conditional odds ratio summary, 2-month index vaccinations.
+plot_or_summary(res_age_1$drw)
+```
+
+```{r}
+#| label: fig-2-month-vax-posterior-hazard-index
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 2-month index vaccinations.
+plot_reference_hazard(res_age_1$dat, res_age_1$drw, -14:28, sms_timing)
+```
+
+### 4-month vaccinations
+
+```{r}
+#| label: fit-4-month-vax-index
+res_age_2 <- run_age_subgroup_analysis(dat_index_tte, 2, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_2$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-4-month-vax-posterior-odds-index
+#| fig-cap: Posterior conditional odds ratio summary, 4-month vaccinations.
+plot_or_summary(res_age_2$drw)
+```
+
+```{r}
+#| label: fig-4-month-vax-posterior-hazard-index
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 4-month vaccinations.
+plot_reference_hazard(res_age_2$dat, res_age_2$drw, -14:28, sms_timing)
+```
+
+### 6-month vaccinations
+
+```{r}
+#| label: fit-6-month-vax
+res_age_3 <- run_age_subgroup_analysis(dat_index_tte, 3, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_3$fit$diagnostics_summary()
+```
+
+```{r}
+#| label: fig-6-month-vax-posterior-odds
+#| fig-cap: Posterior conditional odds ratio summary, 6-month vaccinations.
+plot_or_summary(res_age_3$drw)
+```
+
+```{r}
+#| label: fig-6-month-vax-posterior-hazard
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 6-month vaccinations.
+plot_reference_hazard(res_age_3$dat, res_age_3$drw, -14:28, sms_timing)
+```
+
+### 12-month vaccinations
+
+```{r}
+#| label: fit-12-month-vax-index
+res_age_4 <- run_age_subgroup_analysis(dat_index_tte, 4, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+#| label: fig-12-month-vax-posterior-odds-index
+#| fig-cap: Posterior conditional odds ratio summary, 12-month vaccinations.
+plot_or_summary(res_age_4$drw)
+```
+
+```{r}
+#| label: fig-12-month-vax-posterior-hazard-index
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 12-month vaccinations.
+plot_reference_hazard(res_age_4$dat, res_age_4$drw, -14:28, sms_timing)
+```
+
+### 18-month vaccinations
+
+```{r}
+#| label: fit-18-month-vax-index
+res_age_5 <- run_age_subgroup_analysis(dat_index_tte, 5, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_5$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-18-month-vax-posterior-odds-index
+#| fig-cap: Posterior conditional odds ratio summary, index 18-month vaccinations.
+plot_or_summary(res_age_5$drw)
+```
+
+```{r}
+#| label: fig-18-month-vax-posterior-hazard-index
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, index 18-month vaccinations.
+plot_reference_hazard(res_age_5$dat, res_age_5$drw, -14:28, sms_timing)
+```
+
+### 48-month vaccinations
+
+```{r}
+#| label: fit-48-month-vax-index
+res_age_6 <- run_age_subgroup_analysis(dat_index_tte, 6, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+#| label: fig-48-month-vax-posterior-odds-index
+#| fig-cap: Posterior conditional odds ratio summary, index 48-month vaccinations.
+plot_or_summary(res_age_6$drw)
+```
+
+```{r}
+#| label: fig-48-month-vax-posterior-hazard-index
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, index 48-month vaccinations.
+plot_reference_hazard(res_age_6$dat, res_age_6$drw, -14:28, sms_timing)
+```
+
+# Test
+
+```{r}
+#| include: false 
 #| eval: false
-library(splines2)
-library(survival)
-
-tte_seq_0 <- tte_seq + 28
-
-iMat <- iSpline(tte_seq, knots = c(-21, -14, -7, 0, 7, 14, 21), degree = 2, intercept = TRUE)
-plot(iMat, mark_knots = "internal")
-mMat <- deriv(iMat, 1)
-plot(mMat, mark_knots = "internal")
-
-dat_first_tte_cts <- dat_first |>
-  select(arm, age, clinic, epoch, tt_vax_cens) |>
-  left_join(arm_labels) |>
-  mutate(
-    y = if_else(is.na(tt_vax_cens), 28, pmin(28, tt_vax_cens)),
-    v = if_else(is.na(tt_vax_cens), 0, as.numeric(tt_vax_cens <= 28))
-  ) |>
-  mutate(
-    y = y + 28
-  )
-
-dat_splt_0 <- dat_first_tte_cts |> filter(tim_fac == "None")
-dat_splt_1 <- dat_first_tte_cts |>
-  filter(tim_fac == "-14 days")
-dat_splt_1 <- as_tibble(
-  survSplit(Surv(y, v) ~ ., data = dat_splt_1, cut = 13, start = "y0", end = "y", episode = "tgrp")
-) |>
-  mutate(
-    x1 = if_else(tgrp == 1, 0, as.numeric(framing == 1)),
-    x2 = if_else(tgrp == 1, 0, as.numeric(framing == 2)),
-    x3 = if_else(tgrp == 1, 0, as.numeric(framing == 3)),
-    x4 = if_else(tgrp == 1, 0, as.numeric(framing == 4))
-  )
-dat_splt_2 <- dat_first_tte_cts |>
-  filter(tim_fac == "0 days")
-dat_splt_2 <- as_tibble(
-  survSplit(Surv(y, v) ~ ., data = dat_splt_2, cut = 27, start = "y0", end = "y", episode = "tgrp")
-) |>
-  mutate(
-    x5 = if_else(tgrp == 1, 0, as.numeric(framing == 1)),
-    x6 = if_else(tgrp == 1, 0, as.numeric(framing == 2)),
-    x7 = if_else(tgrp == 1, 0, as.numeric(framing == 3)),
-    x8 = if_else(tgrp == 1, 0, as.numeric(framing == 4))
-  )
-dat_splt_3 <- dat_first_tte_cts |>
-  filter(tim_fac == "0 days")
-dat_splt_3 <- as_tibble(
-  survSplit(Surv(y, v) ~ ., data = dat_splt_3, cut = 34, start = "y0", end = "y", episode = "tgrp")
-) |>
-  mutate(
-    x9 = if_else(tgrp == 1, 0, as.numeric(framing == 1)),
-    x10 = if_else(tgrp == 1, 0, as.numeric(framing == 2)),
-    x11 = if_else(tgrp == 1, 0, as.numeric(framing == 3)),
-    x12 = if_else(tgrp == 1, 0, as.numeric(framing == 4))
-  )
-
-dat_splt <- bind_rows(
-  dat_splt_0,
-  dat_splt_1,
-  dat_splt_2,
-  dat_splt_3
-) |>
-  replace_na(list(
-    y0 = 0, x1 = 0, x2 = 0, x3 = 0, x4 = 0, x5 = 0, x6 = 0, x7 = 0, x8 = 0, x9 = 0, x10 = 0, x11 = 0, x12 = 0
-  ))
-
-fit <- coxph(
-  Surv(y0, y, v) ~ strata(age) + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + factor(clinic),
-  data = dat_splt
+left_trunc_time <- -14
+dat_tte_sub <- dat_index_tte |>
+  filter(age %in% 1:6, time >= left_trunc_time)
+dd_sub <- make_model_data(dat_tte_sub, tte_seq[tte_seq >= left_trunc_time], 8, abs(left_trunc_time) + 1)
+dd_sub$W <- dd_sub$W[, 1:12]
+dd_sub$Z <- dd_sub$Z[, 1:36]
+dd_sub$nsW <- 6
+dd_sub$ncW <- 12
+dd_sub$ncZ <- 36
+fit_sub <- stanmod_noepoch$sample(
+    data = dd_sub,
+    seed = 98157,
+    chains = 4,
+    parallel_chains = 4,
+    iter_warmup = 250,
+    iter_sampling = 250,
+    adapt_delta = 0.95,
+    refresh = 10
 )
-as_tibble(
-  basehaz(fit)
-) |>
-  ggplot(aes(time - 28, exp(-hazard))) +
-  facet_wrap(~strata) +
-  geom_step() +
-  scale_x_continuous(breaks = seq(-28, 28, 7))
+drws_sub <- as_draws_rvars(fit_sub$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic")))
+par(mfrow = c(3, 2))
+plot(mean(dd_sub$Wdes %*% drws_sub$beta_age[1:2] + dd_sub$s %*% drws_sub$beta_time[1:6]), type = "l")
+plot(mean(dd_sub$Wdes %*% drws_sub$beta_age[3:4] + dd_sub$s %*% drws_sub$beta_time[7:12]), type = "l")
+plot(mean(dd_sub$Wdes %*% drws_sub$beta_age[5:6] + dd_sub$s %*% drws_sub$beta_time[13:18]), type = "l")
+plot(mean(dd_sub$Wdes %*% drws_sub$beta_age[7:8] + dd_sub$s %*% drws_sub$beta_time[19:24]), type = "l")
+plot(mean(dd_sub$Wdes %*% drws_sub$beta_age[9:10] + dd_sub$s %*% drws_sub$beta_time[25:30]), type = "l")
+plot(mean(dd_sub$Wdes %*% drws_sub$beta_age[11:12] + dd_sub$s %*% drws_sub$beta_time[31:36]), type = "l")
+
+fit_sub$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch.rds"))
+saveRDS(dd_sub, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-data.rds"))
+
 ```

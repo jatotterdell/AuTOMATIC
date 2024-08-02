@@ -38,6 +38,7 @@ dat_all <- dat_all |>
     agegrp = as.numeric(factor(age)),
     clinic = as.numeric(factor(clinic_id)),
     # epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1,
+    # I've reduced epochs here due to sampling inefficiency
     epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% (28*4) + 1
   ) |>
   mutate(epoch = if_else(epoch > 10, 10, epoch))
@@ -94,6 +95,28 @@ dat_index_tte_noepoch <- dat_index |>
     y = as.integer(ttec == time) * event
   ) |>
   group_by(arm, arm_active, age, control, framing, timing, clinic, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
+dat_index_tte_noframing <- dat_index |>
+  select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(filter(tte_seq_id_index, time >= -14), by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm_active, age, control, timing, clinic, epoch, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
 
 clinic_label <- dat_all |>
@@ -278,33 +301,104 @@ make_model_data <- function(dat_tte, tt_seq, k, tt = 1) {
   ))
 }
 
+make_model_timing_shared_data <- function(dat_tte, tt_seq, k, tt = 1) {
+  timings <- c(1, 1, 2, 3)
+
+  # Smooth term, low-rank thin-plate spline
+  sm <- smoothCon(s(t, k = k),
+    data = data.frame(t = tt_seq),
+    absorb.cons = TRUE,
+    diagonal.penalty = TRUE,
+    scale.penalty = FALSE,
+    modCon = 3
+  )[[1]]
+  ss <- smooth2random(sm, "", type = 2)
+  s <- ss$rand$Xr
+  x <- ss$Xf
+
+  # Age-specific intercept + linear term
+  Wage <- diag(1, 6)
+  Wdes <- cbind(1, x)
+  WdesL <- lapply(
+    1:6,
+    function(i) {
+      kronecker(Wage[i, , drop = FALSE], Wdes)
+    }
+  )
+  W <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    WdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+  # Age-specific penalised terms
+  ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], s))
+  Z <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    ZdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  # Arm-specific term
+  Xdes <- rbind(0, diag(1, 3))
+  XtvtrtL <- lapply(
+    1:4,
+    function(i) {
+      cbind(
+        kronecker(tt_seq >= tte_int[timings[i]], Xdes[i, , drop = FALSE])
+      )
+    }
+  )
+  X <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    XtvtrtL[[dat_tte$timing[i] + 1]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  return(list(
+    N = nrow(X),
+    ncX = ncol(X),
+    ncW = ncol(W),
+    ncZ = ncol(Z),
+    nsW = 6,
+    S = ncol(s),
+    N_clinics = max(dat_tte$clinic),
+    y = dat_tte$y,
+    n = dat_tte$n,
+    age = dat_tte$age,
+    X = X,
+    W = W,
+    Z = Z,
+    Xdes = XtvtrtL,
+    Wdes = Wdes,
+    Zdes = s,
+    clinic = dat_tte$clinic,
+    s = s,
+    sd_trt = rep(1, ncol(X)),
+    sd_age = 2.5,
+    sd_clinic = 1,
+    sd_time = 1
+  ))
+}
+
+
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
 stanmod2 <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age2.stan"))
 stanmod_noepoch <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-no-epoch.stan"))
 
-# dd_noepoch <- make_model_data(dat_index_tte_noepoch, tte_seq, 8, 15)
-# dd_noepoch <- dd_noepoch[!grepl("epoch", names(dd_noepoch))]
+dd_noepoch <- make_model_data(dat_index_tte_noepoch, tte_seq, 8, 15)
+dd_noepoch <- dd_noepoch[!grepl("epoch", names(dd_noepoch))]
 
-# fit <- stanmod_noepoch$sample(
-#   data = dd_noepoch,
-#   seed = 98157,
-#   chains = 8,
-#   parallel_chains = 8,
-#   iter_warmup = 250,
-#   iter_sampling = 250,
-#   adapt_delta = 0.95,
-#   refresh = 10
-# )
-# fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch.rds"))
-# saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-data.rds"))
+fit <- stanmod_noepoch$sample(
+  data = dd_noepoch,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 250,
+  iter_sampling = 250,
+  adapt_delta = 0.95,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch.rds"))
+saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-data.rds"))
 
 dd <- make_model_data(dat_index_tte, tte_seq, 8, 15)
 dd$epoch <- dat_index_tte$epoch
 dd$N_epochs <- 10
 dd$sd_epoch <- 1
-# To simplify model, specify calendar time as spline
-# dd$E <- B[dat_index_tte$epoch, ]
-# dd$ncE <- ncol(E)
 
 fit <- stanmod$sample(
   data = dd,
@@ -334,3 +428,21 @@ fit <- stanmod$sample(
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-varying.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-varying-data.rds"))
+
+# Age-specific timing-shared
+dd <- make_model_timing_shared_data(dat_index_tte_noframing, tte_seq, 8, 15)
+dd$epoch <- dat_index_tte_noframing$epoch
+dd$N_epochs <- 10
+dd$sd_epoch <- 1
+fit <- stanmod$sample(
+  data = dd,
+  seed = 98157,
+  chains = 4,
+  parallel_chains = 4,
+  iter_warmup = 250,
+  iter_sampling = 250,
+  adapt_delta = 0.95,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-varying-shared-framing.rds"))
+saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-varying-shared-framing-data.rds"))

@@ -7,6 +7,21 @@ order: 1
 
 The primary outcome was on time vaccination, defined as vaccination occurring within 28 days of the scheduled due date. A secondary outcome was time to vaccination.
 
+### Analysis sets
+
+To be eligible to receive an SMS messages, the child needs to have not received the vaccination earlier than 14 days before the due date. A common occurence for the 2-month vaccination schedule is to receive these at 6 or 7 weeks of age. Therefore, many 2-month occassions would be ineligible to actually receive an SMS message. To avoid dilution of effect, the SAP specified that ineligible occasions (those where vaccination occurred earlier than 14 days) would be excluded.
+
+For this reason, two analyses were considered:
+
+1. index vaccination taken to be the first vaccination occasion which was eligible for all available SMS timings, that is where a vaccination was not received earlier than 14 days before the due date
+2. index vaccination taken to be the first vaccination occasion irrespective of whether it was eligible for all available SMS timings, that is with no consideration of whether vaccination was provided earlier than 14 days before the due date.
+
+An issue with 1. (which was the pre-specified approach) is it may introduces selection biases by conditioning on known vaccination receipt. For example, a child who received a vaccination early is certain to stay in the SmartVax system for subsequent vaccinations. If this early vaccination is *not* taken as the index, then it is *more* likely that they will have received their subsequent index vaccination. Whereas a child who *did not* get their vaccination early is *less* likely to have received their index vaccination. Over time, 2-month vaccinations become more likely to be the *first* vaccination for which a parent is encountered. Therefore, participants recruited later in the study may be more likely to be subjected to these selection biases. This may be partially handled by the inclusion of calender time in the model, but only to the extent that this term accurately reflects changes over time.
+
+An issue with 2. is that not all parent's have an opportunity to receive an SMS. The actual number of parents who receive the intervention may only be a fraction of all parents included which could dilute any real effect.
+
+Given both options have flaws, I've chosen to consider at both 1. and 2. as a basis of analysis for the index vaccinations without assuming a preference for either. However, note that the interim analyses took approach 1., and therefore it was those analyses which drove the response adaptive randomisation.
+
 ### On-time vaccination analyses
 
 The event of on-time vaccination was analysed assuming logistic regression models. For child $i$, let $Y_i=1$ indicate an on-time vaccination, let $x_{\text{arm}}$ denote the design vector for $\text{arm}\in\{1,\ldots,13\}$, $w_{\text{age}}$ the design vector for $\text{age}\in\{1,\ldots,6\}$, $\xi_\text{epoch}$ the shift corresponding to $\text{epoch} \in\{1,\ldots,T\}$, and $\zeta_\text{clinic}$ the shift corresponding to $\text{clinic} \in\{1,\ldots,C\}$. The primary model was then

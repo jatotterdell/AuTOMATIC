@@ -1469,13 +1469,3 @@ drws <- as_draws_rvars(fit$draws(c(
 drws$eta <- get_design()$X[, -1] %**% t(drws$beta_trt)
 sub_drws <- resample_draws(drws, ndraws = 200)
 ```
-
-# Exploratory Analyses
-
-The following analyses were not pre-specified in the SAP but have been performed as exploratory analyses to assess consistency and sensitivity when varying the model assumptions.
-
-## Age subgroup analyses
-
-In what follows, the time-to-event analyses have been repeated restricting to only those vaccinations scheduled for a particular age. In these analyses, the epoch term has been dropped from the model to avoid computational issues.
-
-### 18-month

@@ -21,22 +21,16 @@ data {
   real<lower=0> sd_clinic;
 }
 parameters {
-  vector[ncX] z_trt;
-  vector[ncW] z_age;
-  vector[ncZ] z_time;
-  vector[N_clinics] z_clinic;
-  array[nsW] real<lower=0> tau_time;
+  vector<multiplier=sd_trt>[ncX] beta_trt;
+  vector<multiplier=sd_age>[ncW] beta_age;
   real<lower=0> tau_clinic;
+  vector<multiplier=tau_clinic>[N_clinics] gamma_clinic;
+  vector[ncZ] z_time;
+  array[nsW] real<lower=0> tau_time;
 }
 transformed parameters {
-  // implies beta_trt ~ normal(0, sd_beta)
-  vector[ncX] beta_trt = sd_trt .* z_trt;
-  // implies beta_age ~ normal(0, sd_age)
-  vector[ncW] beta_age = sd_age * z_age;
   // implies beta_time ~ normal(0, tau_time)
   vector[ncZ] beta_time;
-  // implies gamma_clinic ~ normal(0, tau_clinic)
-  vector[N_clinics] gamma_clinic = tau_clinic * z_clinic;
   // age-specific spline smooths
   for (i in 1 : nsW) {
     beta_time[(1 + (i - 1) * S) : (i * S)] = tau_time[i]
@@ -53,10 +47,10 @@ model {
   y ~ binomial_logit(n, eta);
   
   // prior
-  z_trt ~ std_normal();
-  z_age ~ std_normal();
-  z_time ~ std_normal();
-  z_clinic ~ std_normal();
-  tau_time ~ student_t(3, 0, sd_time);
+  beta_trt ~ normal(0, sd_trt);
+  beta_age ~ normal(0, sd_age);
   tau_clinic ~ student_t(3, 0, sd_clinic);
+  gamma_clinic ~ normal(0, tau_clinic);
+  tau_time ~ student_t(3, 0, sd_time);
+  z_time ~ std_normal();
 }
