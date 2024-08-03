@@ -646,8 +646,6 @@ mcmc_trace(drws["gamma_clinic"])
 
 ## Parameter summaries
 
-### All index vaccinations
-
 The posterior basline hazard and associated functions are displayed in @fig-hazard-age-index. The SMS specific conditional odds ratios are displayed in @fig-odds-arm-index. Epoch and clinic conditional odds ratios are displayed in @fig-odds-epoch-clinic-index.
 
 ```{r}
@@ -791,8 +789,6 @@ p_epoch_clinic
 ## Standardised comparisons
 
 The 7-day SMS messages tended to have higher conditional odds of vaccination, however, due to the timing of the messages, the effect on time-to-vaccination is lesser than earlier messages.
-
-### All index vaccinations
 
 ```{r}
 #| label: setup-functions
@@ -979,8 +975,6 @@ vax_res |>
 
 ## Posterior predictive checks
 
-### All index vaccinations
-
 ```{r}
 #| label: compute-posterior-predictive-checks
 #| code-summary: Computation of posterior predictive checks
@@ -1144,8 +1138,7 @@ p_epoch
 p_timing
 ```
 
-## Age-varying
-
+# Mode Results: Age-varying
 
 ```{r}
 #| label: model-age-varying

@@ -114,8 +114,9 @@ dat_tte <- dat_all |>
       TRUE ~ 0
     ),
     y = as.integer(ttec == time) * event,
-    n = 1
-  )
+  ) |>
+  group_by(arm, arm_active, age, control, framing, timing, clinic, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
 
 dat_first_tte <- dat_first |>
   select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
@@ -194,6 +195,8 @@ As a sensitivity check, the primary analysis is re-run on age-specific subgroups
 In what follows, by "typical" clinic I mean one with a zero-effect on the conditional odds.
 
 Overall, results are usually consistent with what was observed elsewhere. Again, any benefit is mostly observed in 48 month vaccinations, and to a lesser extent 18-month vaccinations.
+
+Why do we observe such a large jump in some of the 4-month odds ratios when switching from first to index vaccinations? When making this switch, early 2-month occasions are excluded and generally replaced by a 4-month occasion. Given that the 2-month was recieved, these new 4-months are more likely to be received. Just noise? Something to do with specific clinics?
 
 ```{r}
 #| label: age-subgroup-functions
@@ -666,7 +669,7 @@ plot_reference_hazard(res_age_2$dat, res_age_2$drw, -14:28, sms_timing)
 ### 6-month vaccinations
 
 ```{r}
-#| label: fit-6-month-vax
+#| label: fit-6-month-vax-index
 res_age_3 <- run_age_subgroup_analysis(dat_index_tte, 3, -14)
 
 sms_timing <- matrix(1, 12, 43)
@@ -675,17 +678,17 @@ sms_timing[9:12, 1:21] <- 0
 ```
 
 ```{r}
-res_age_3$fit$diagnostics_summary()
+res_age_3$fit$diagnostic_summary()
 ```
 
 ```{r}
-#| label: fig-6-month-vax-posterior-odds
+#| label: fig-6-month-vax-posterior-odds-index
 #| fig-cap: Posterior conditional odds ratio summary, 6-month vaccinations.
 plot_or_summary(res_age_3$drw)
 ```
 
 ```{r}
-#| label: fig-6-month-vax-posterior-hazard
+#| label: fig-6-month-vax-posterior-hazard-index
 #| fig-cap: Posterior hazard under no SMS and "typical" clinic, 6-month vaccinations.
 plot_reference_hazard(res_age_3$dat, res_age_3$drw, -14:28, sms_timing)
 ```
@@ -763,7 +766,312 @@ plot_or_summary(res_age_6$drw)
 plot_reference_hazard(res_age_6$dat, res_age_6$drw, -14:28, sms_timing)
 ```
 
-# Test
+## All vaccinations 
+
+Here I do not take into account the parent clustering, acting as if each occasion is distinct. This is just to reduce the computational demand
+
+### 2-month
+
+```{r}
+#| label: fit-2-month-vax-all
+res_age_1 <- run_age_subgroup_analysis(dat_tte, 1, -28)
+
+sms_timing <- matrix(1, 12, 57)
+sms_timing[1:4, 1:14] <- 0
+sms_timing[5:8, 1:28] <- 0
+sms_timing[9:12, 1:35] <- 0
+```
+
+```{r}
+res_age_1$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-2-month-vax-posterior-odds-all
+#| fig-cap: Posterior conditional odds ratio summary, 4-month vaccinations.
+plot_or_summary(res_age_1$drw)
+```
+
+```{r}
+#| label: fig-2-month-vax-posterior-hazard-all
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 4-month vaccinations.
+plot_reference_hazard(res_age_1$dat, res_age_1$drw, -28:28, sms_timing)
+```
+
+### 4-month
+
+```{r}
+#| label: fit-4-month-vax-all
+res_age_2 <- run_age_subgroup_analysis(dat_tte, 2, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_2$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-4-month-vax-posterior-odds-all
+#| fig-cap: Posterior conditional odds ratio summary, 4-month vaccinations.
+plot_or_summary(res_age_2$drw)
+```
+
+```{r}
+#| label: fig-4-month-vax-posterior-hazard-all
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 4-month vaccinations.
+plot_reference_hazard(res_age_2$dat, res_age_2$drw, -14:28, sms_timing)
+```
+
+### 6-month
+
+```{r}
+#| label: fit-6-month-vax-all
+res_age_3 <- run_age_subgroup_analysis(dat_tte, 3, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_3$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-6-month-vax-posterior-odds-all
+#| fig-cap: Posterior conditional odds ratio summary, 4-month vaccinations.
+plot_or_summary(res_age_3$drw)
+```
+
+```{r}
+#| label: fig-6-month-vax-posterior-hazard-all
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 4-month vaccinations.
+plot_reference_hazard(res_age_3$dat, res_age_3$drw, -14:28, sms_timing)
+```
+
+### 12-month
+
+```{r}
+#| label: fit-12-month-vax-all
+res_age_4 <- run_age_subgroup_analysis(dat_tte, 4, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_4$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-12-month-vax-posterior-odds-all
+#| fig-cap: Posterior conditional odds ratio summary, 4-month vaccinations.
+plot_or_summary(res_age_4$drw)
+```
+
+```{r}
+#| label: fig-12-month-vax-posterior-hazard-all
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 4-month vaccinations.
+plot_reference_hazard(res_age_4$dat, res_age_4$drw, -14:28, sms_timing)
+```
+
+### 18-month
+
+```{r}
+#| label: fit-18-month-vax-all
+res_age_5 <- run_age_subgroup_analysis(dat_tte, 5, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_5$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-18-month-vax-posterior-odds-all
+#| fig-cap: Posterior conditional odds ratio summary, 4-month vaccinations.
+plot_or_summary(res_age_5$drw)
+```
+
+```{r}
+#| label: fig-18-month-vax-posterior-hazard-all
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 4-month vaccinations.
+plot_reference_hazard(res_age_5$dat, res_age_5$drw, -14:28, sms_timing)
+```
+
+### 48-month
+
+```{r}
+#| label: fit-48-month-vax-all
+res_age_6 <- run_age_subgroup_analysis(dat_tte, 6, -14)
+
+sms_timing <- matrix(1, 12, 43)
+sms_timing[5:8, 1:14] <- 0
+sms_timing[9:12, 1:21] <- 0
+```
+
+```{r}
+res_age_6$fit$diagnostic_summary()
+```
+
+```{r}
+#| label: fig-48-month-vax-posterior-odds-all
+#| fig-cap: Posterior conditional odds ratio summary, 4-month vaccinations.
+plot_or_summary(res_age_6$drw)
+```
+
+```{r}
+#| label: fig-48-month-vax-posterior-hazard-all
+#| fig-cap: Posterior hazard under no SMS and "typical" clinic, 4-month vaccinations.
+plot_reference_hazard(res_age_6$dat, res_age_4$drw, -14:28, sms_timing)
+```
+
+## Check 4-month vaccinations
+
+```{r}
+# Check "first vaccinations" which are not used as index
+dat_first_not_index <- dat_first |>
+  filter(!vax_index, age == 2) |>
+  select(parent_id, child_id, clinic_id, arm, age, date_vax_due, date_vax_rec, tt_vax_cens, vax_rec_ot)
+dat_first_index <- dat_first |>
+  filter(vax_index, age == 2) |>
+  select(parent_id, child_id, clinic_id, arm, age, date_vax_due, date_vax_rec, tt_vax_cens, vax_rec_ot)
+
+# Check "index vaccinations" which were not the first
+dat_index_not_first <- dat_index |>
+  filter(!vax_first, age == 4) |>
+  select(parent_id, child_id, clinic_id, arm, age, date_vax_due, date_vax_rec, tt_vax_cens, vax_rec_ot)
+dat_index_first <- dat_index |>
+  filter(vax_first, age == 4) |>
+  select(parent_id, child_id, clinic_id, arm, age, date_vax_due, date_vax_rec, tt_vax_cens, vax_rec_ot)
+```
+
+Seems like there is a big difference in proportion on-time for 4-month between those which are "index and first" and those which are "index but not first" except for the control arm.
+
+```{r}
+dat_index |>
+  filter(age == 4) |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot), 
+    p = y / n,
+    .by = arm
+  ) |>
+  arrange(arm)
+
+dat_first |>
+  filter(age == 4) |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot), 
+    p = y / n,
+    .by = arm
+  ) |>
+  arrange(arm)
+```
+
+```{r}
+dat_first_not_index |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot), 
+    p = y / n,
+    .by = arm
+  ) |>
+  arrange(arm)
+
+dat_first_index |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot), 
+    p = y / n,
+    .by = arm
+  ) |>
+  arrange(arm)
+```
+
+```{r}
+dat_index_not_first |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot), 
+    p = y / n,
+    .by = arm
+  ) |>
+  arrange(arm)
+
+dat_index_first |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot), 
+    p = y / n,
+    .by = arm
+  ) |>
+  arrange(arm)
+```
+
+Some of this difference may be due to calendar time
+
+```{r}
+dat_index_not_first |>
+  dplyr::count(year(date_vax_due))
+```
+
+```{r}
+dat_index_first |>
+  dplyr::count(year(date_vax_due))
+```
+
+Those who miss their 2-month vaccination rarely come back into the system.
+
+```{r}
+dat_all |>
+  filter(any(age == 2 & is.na(tt_vax_cens)), .by = child_id) |>
+  summarise(
+    n = n(), 
+    y = sum(vax_rec_ot),
+    p = y / n,
+    .by = age
+  ) |>
+  arrange(age)
+```
+
+Those who receive their 2-month vaccination stay in the system
+
+```{r}
+dat_all |>
+  filter(any(age == 2 & tt_vax_cens < -14), .by = child_id) |>
+  summarise(
+    n = n(), 
+    y = sum(vax_rec_ot),
+    p = y / n,
+    .by = age
+  ) |>
+  arrange(age)
+```
+
+```{r}
+dat_all |>
+  filter(any(age == 2 & between(tt_vax_cens, -14, 28)), .by = child_id) |>
+  summarise(
+    n = n(), 
+    y = sum(vax_rec_ot),
+    p = y / n,
+    .by = age
+  ) |>
+  arrange(age)
+```
+
+By conditioning on receipt of "2-month vaccination", we increase the probability of having received the 4-month vaccination.
+
+
 
 ```{r}
 #| include: false 

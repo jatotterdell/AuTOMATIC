@@ -1707,6 +1707,30 @@ print(
 )
 ```
 
+## Age-specific subgroup analyses
+
+### 4-month
+
+```{r}
+stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_oneage_noepoch.stan"))
+standat_log_sub <- make_stan_data_logistic(filter(dat_log, age == 2))
+
+fit <- stanmod$sample(
+  data = standat_log_sub,
+  seed = 71245,
+  chains = 4,
+  parallel_chains = 4,
+  iter_warmup = 250,
+  iter_sampling = 250,
+  adapt_delta = 0.98
+)
+
+drw <- as_draws_rvars(fit$draws())
+
+eta <- standat_log_sub$Xdes %*% drw$beta_trt
+lor <- eta - eta[1]
+```
+
 # Session {.appendix}
 
 ```{r}
