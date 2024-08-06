@@ -108,27 +108,25 @@ standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
 
 # Primary Model ----
 
-library(lme4)
-ff <- glmer(
-  y ~ factor(arm) + factor(age, levels = c(2, 1, 3:6)) + (1 | clinic) + epoch,
-  data = dat_log,
+dat_log_fac <- dat_log |>
+  mutate(
+    arm = factor(arm),
+    age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
+    clinic = factor(clinic)
+  )
+
+library(mgcv)
+# Frequentist consistent with Bayes results
+ff <- gam(
+  y ~ arm + age + clinic + s(epoch, k = 8),
+  data = dat_log_fac,
   family = binomial(),
-  nAGQ = 10
 )
-ff_cc <- glmer(
-  y ~ factor(arm) + factor(age) + (1 | clinic) + epoch,
-  data = dat_log_cc,
-  family = binomial()
-)
-ff <- glmer(
-  y ~ factor(arm) + (1 | clinic) + epoch,
-  data = dat_log |> filter(age != 1),
-  family = binomial()
-)
-ff <- glmer(
-  y ~ factor(control, levels = c(1, 0)) + (1 | clinic) + epoch,
-  data = dat_log,
-  family = binomial()
+ff <- gamm(
+  y ~ arm + age + s(epoch, k = 8),
+  random = list(clinic = ~ 1),
+  data = dat_log_fac,
+  family = binomial(),
 )
 
 

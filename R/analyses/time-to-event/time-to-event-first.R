@@ -128,6 +128,19 @@ epoch_label <- dat |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
 
+dat_first_tte_fac <- dat_first_tte |>
+  mutate(
+    arm = factor(arm),
+    age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
+    clinic = factor(clinic)
+  )
+ff <- gamm(
+  cbind(y, n - y) ~ arm + age + s(time, k = 8) + s(epoch, k = 8),
+  random = list(clinic = ~ 1),
+  data = dat_first_tte_fac,
+  family = binomial(),
+)
+
 # Model sampling ----
 make_model_data <- function(dat_tte, tt_seq, k, tt = 1) {
   timings <- get_intervention_map()$timing

@@ -61,16 +61,21 @@ arm_labels <- get_intervention_map() |>
     frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
   )
 
-dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))  |>
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome")) |>
   arrange(date_vax_due) |>
   mutate(
     id = seq_len(n()),
     parent = as.numeric(fct_inorder(parent_id)),
     agegrp = as.numeric(factor(age)),
     clinic = as.numeric(factor(clinic_id)),
-    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% (4 * 28) + 1
   ) |>
-  mutate(epoch = if_else(epoch > 41, 41, epoch))
+  mutate(epoch = if_else(epoch > 10, 10, epoch))
+
+tte_seq <- seq(-28, 28, 1)
+tte_limit <- 28
+tte_int <- c(-14, 0, 7)
+tte_seq_id <- expand_grid(id = dat_all$id, time = tte_seq)
 
 dat_all_tte <- dat_all |>
   select(id, parent, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
@@ -89,8 +94,14 @@ dat_all_tte <- dat_all |>
       arm %in% 9:12 & time >= 7 ~ 1,
       TRUE ~ 0
     ),
-    y = as.integer(ttec == time) * event
+    y = as.integer(ttec == time) * event,
+    time2 = time + 29
   )
+
+dat_all_tte_sub <- dat_all_tte |>
+  filter(!(agegrp > 1 & time < -14)) |>
+  filter(!(agegrp == 1 & time > 21)) |>
+  mutate(agefac = factor(age))
 
 clinic_label <- dat_all |>
   select(clinic, clinic_id) |>
@@ -111,3 +122,107 @@ epoch_label <- dat_all |>
   summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
   arrange(epoch) |>
   unite("epoch_lab", min_date, max_date, sep = " - ")
+
+ff <- gam(
+  y ~ factor(arm) + agefac + factor(clinic) + s(time, k = 8, by = agefac) + s(epoch, k = 5),
+  data = dat_all_tte_sub,
+  family = binomial()
+)
+ff <- gamm(
+  y ~ factor(arm) + agefac + s(time, k = 8, by = agefac),
+  random = list(clinic = ~ 1),
+  data = dat_all_tte,
+  family = binomial()
+)
+
+# Model sampling ----
+make_model_data <- function(dat_tte, tt_seq, k) {
+  timings <- get_intervention_map()$timing
+  timings[1] <- 1
+
+  # Smooth term, low-rank thin-plate spline
+  sm <- smoothCon(s(t, k = k),
+    data = data.frame(t = tt_seq),
+    absorb.cons = TRUE,
+    diagonal.penalty = TRUE,
+    scale.penalty = FALSE,
+    modCon = 3
+  )[[1]]
+  ss <- smooth2random(sm, "", type = 2)
+  s <- ss$rand$Xr
+  x <- ss$Xf
+
+  # Age-specific intercept + linear term
+  Wage <- diag(1, 6)
+  Wdes <- cbind(1, x)
+  WdesL <- lapply(
+    1:6,
+    function(i) {
+      kronecker(Wage[i, , drop = FALSE], Wdes)
+    }
+  )
+  W <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    WdesL[[dat_tte$age[i]]][dat_tte$time2[i], , drop = FALSE]
+  }))
+  # Age-specific penalised terms
+  ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], s))
+  Z <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    ZdesL[[dat_tte$age[i]]][dat_tte$time2[i], , drop = FALSE]
+  }))
+
+  # Arm-specific term
+  Xdes <- rbind(0, diag(1, 12))
+  XtvtrtL <- lapply(
+    1:13,
+    function(i) {
+      cbind(
+        kronecker(tt_seq >= tte_int[timings[i]], Xdes[i, , drop = FALSE])
+      )
+    }
+  )
+  X <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    XtvtrtL[[dat_tte$arm[i] + 1]][dat_tte$time2[i], , drop = FALSE]
+  }))
+
+  return(list(
+    N = nrow(X),
+    ncX = ncol(X),
+    ncW = ncol(W),
+    ncZ = ncol(Z),
+    nsW = 6,
+    S = ncol(s),
+    N_clinics = max(dat_tte$clinic),
+    N_parents = max(dat_tte$parent),
+    y = dat_tte$y,
+    age = dat_tte$age,
+    parent = dat_tte$parent,
+    epoch = dat_tte$epoch,
+    X = X,
+    W = W,
+    Z = Z,
+    Xdes = XtvtrtL,
+    Wdes = Wdes,
+    Zdes = s,
+    clinic = dat_tte$clinic,
+    s = s,
+    sd_trt = rep(1, ncol(X)),
+    sd_age = 2.5,
+    sd_clinic = 1,
+    sd_parent = 1,
+    sd_time = 1
+  ))
+}
+
+stanmod_noepoch <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-noepoch.stan"))
+
+dd_noepoch <- make_model_data(dat_all_tte_sub, tte_seq, 8)
+fit <- stanmod_noepoch$sample(
+  data = dd_noepoch,
+  seed = 98157,
+  chains = 4,
+  parallel_chains = 4,
+  iter_warmup = 250,
+  iter_sampling = 250,
+  adapt_delta = 0.95,
+  refresh = 1
+)

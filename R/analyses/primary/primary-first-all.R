@@ -114,6 +114,36 @@ epoch_label <- dat |>
 
 # Models ----
 
+dat_log_fac <- dat_log |>
+  mutate(
+    arm = factor(arm),
+    age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
+    clinic = factor(clinic),
+    parent = factor(parent)
+  )
+
+# library(mgcv)
+# library(brms)
+# # Frequentist not consistent with Bayes results
+# pr <- prior(normal(0, 2.5), class = "b")
+# ff <- brm(
+#   y ~ arm + age + (1 | clinic) + (1 | parent) + s(epoch, k = 8),
+#   data = dat_log_fac,
+#   family = bernoulli(),
+#   refresh = 10,
+#   iter = 500,
+#   adapt_delta = 0.95,
+#   prior = pr,
+#   backend = "cmdstanr"
+# )
+# ff <- gamm(
+#   y ~ arm + age + s(epoch, k = 8),
+#   random = list(clinic = ~ 1, parent = ~ 1),
+#   data = dat_log_fac,
+#   family = binomial(),
+# )
+
+
 if (refit_model) {
   stanmod <- cmdstan_model(mod_path)
   fit <- stanmod$sample(

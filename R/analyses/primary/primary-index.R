@@ -108,6 +108,30 @@ standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
 standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
 
 # Primary Model ----
+
+
+dat_log_fac <- dat_log |>
+  mutate(
+    arm = factor(arm),
+    age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
+    clinic = factor(clinic)
+  )
+
+library(mgcv)
+# Frequentist consistent with Bayes results
+ff <- gam(
+  y ~ arm + age + clinic + s(epoch, k = 8),
+  data = dat_log_fac,
+  family = binomial(),
+)
+ff <- gamm(
+  y ~ arm + age + s(epoch, k = 8),
+  random = list(clinic = ~ 1),
+  data = dat_log_fac,
+  family = binomial(),
+)
+
+
 if (refit_model) {
   stanmod <- cmdstan_model(mod_path)
   fit <- stanmod$sample(
