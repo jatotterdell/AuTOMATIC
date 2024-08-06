@@ -925,6 +925,18 @@ tab_trt <- tdat |>
     pr = "Pr(>1)"
   ) |>
   tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+
+tab_trt_out <- tab_trt |>
+  as_latex() |>
+  gsub(r"(\\toprule)", paste(
+    r"(\\caption{Posterior summary of age-specific odds ratio effect by SMS timing and framing.}\\)",
+    r"(\\label{tbl-posterior-odds-trt-index})",
+    r"(\\endfirsthead\\endhead)",
+    r"(\\toprule)",
+    sep = "\n"
+  ), x = _)
+cat(tab_trt_out, file = file.path(out_tabs, "posterior-odds-trt-index-age-varying.tex"))
+
 tab_trt
 ```
 
@@ -1000,7 +1012,6 @@ p_or_2 <- p_epoch | p_clinic
 p_or_2
 ```
 
-
 ### Standardised comparison
 
 ```{r}
@@ -1051,7 +1062,7 @@ p_cf
 #| label: fig-standardised-on-time-vaccination-diff-age-age-avrying
 #| fig-cap: Difference in age-specific standardised probability of on time vaccinations by study arm relative to no SMS.
 #| fig-height: 3
-dat_log_cf |>
+p_cf <- dat_log_cf |>
   summarise(across(starts_with("arm_"), ~ rvar_sum(.x * n / sum(n))), .by = age) |>
   pivot_longer(starts_with("arm_"), names_to = "arm", values_to = "cf", names_prefix = "arm_") |>
   arrange(age, arm) |>
@@ -1070,6 +1081,17 @@ dat_log_cf |>
   ) +
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+
+ ggsave(
+  file.path(out_figs, "vax-ontime-cf-difference-index-all-age-varying.pdf"),
+  p_cf,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+
+p_cf
 ```
 
 ```{r}

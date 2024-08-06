@@ -854,10 +854,19 @@ p <- age_haz_ref_p |>
   mutate(measure = factor(measure, levels = c("vaccinated", "rmst"), labels = c("Vaccinated", "RMST"))) |>
   ggplot(aes(y = interaction(frm_fac, tim_fac), xdist = value)) +
   facet_wrap( ~ measure, scales = "free_x") +
-  stat_pointinterval() +
+  stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   scale_y_discrete("SMS timin/framing", guide = guide_axis_nested(), limits = rev) +
   labs(x = "Posterior difference relative to no SMS")
+
+ggsave(
+  file.path(out_figs, "vax-tte-diff-rmst-index.pdf"),
+  p,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
 
 p
 ```
@@ -1183,13 +1192,38 @@ p_arm <- bind_cols(
   mutate(agegrp = as.numeric(agegrp)) |>
   left_join(age_label, by = "agegrp") |>
   ggplot(aes(xdist = exp(value), y = frm_fac)) +
-  facet_grid(tim_fac ~ age_lab, scales = "free_y", space = "free_y", switch = "y") +
+  facet_grid(tim_fac ~ age_lab, scales = "free", space = "free_y", switch = "y") +
   stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
   geom_vline(xintercept = 1, linetype = 2) +
   labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
   scale_y_discrete(limits = rev) +
   scale_x_continuous(trans = "log10", breaks = c(0.5, 1, 2)) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
+
+ggsave(
+  file.path(out_figs, "vax-tte-odds-age-index-age-varying.pdf"),
+  p_age,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
+ggsave(
+  file.path(out_figs, "vax-tte-odds-arm-index-age-varying.pdf"),
+  p_arm,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 2,
+  width = 6
+)
+ggsave(
+  file.path(out_figs, "vax-tte-odds-epoch-clinic-index-age-varying.pdf"),
+  p_epoch_clinic,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 3,
+  width = 6
+)
 ```
 
 ```{r}
@@ -1209,7 +1243,6 @@ p_arm
 #| fig-cap: Posterior conditional odds ratios for epoch and clinic=.
 p_epoch_clinic
 ```
-
 
 ```{r}
 #| label: setup-functions-age-varying
@@ -1280,13 +1313,22 @@ p <- pdat |>
   stat_pointinterval(point_size = 1.5) +
   geom_vline(xintercept = 0, linetype = 2) +
   scale_y_discrete("SMS timin/framing", guide = guide_axis_nested(), limits = rev) +
-  labs(x = "Posterior difference relative to no SMS") +
-  facetted_pos_scales(
-    x = list(
-      measure == "Vaccinated" ~ scale_x_continuous(limits = c(-0.4, 0.4)),
-      measure == "RMST" ~ scale_x_continuous(limits = c(-8, 6))
-    )
-  )
+  labs(x = "Posterior difference relative to no SMS")
+  # facetted_pos_scales(
+  #   x = list(
+  #     measure == "Vaccinated" ~ scale_x_continuous(limits = c(-0.4, 0.4)),
+  #     measure == "RMST" ~ scale_x_continuous(limits = c(-8, 6))
+  #   )
+  # )
+
+ggsave(
+  file.path(out_figs, "vax-tte-diff-rmst-index-age-varying.pdf"),
+  p,
+  device = cairo_pdf,
+  dpi = 144,
+  height = 4,
+  width = 6
+)
 
 p
 ```

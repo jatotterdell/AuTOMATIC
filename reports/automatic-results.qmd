@@ -59,15 +59,6 @@ dat_multiples <- dat_all_first |>
 
 # Summary
 
-Broadly speaking, the main takeaways appear to be the following:
-
-- system limitations affect interpretation of the data (i.e. intervention is within the system, and within the system we only know if they get vaccinated on-time at the specific site)
-- any SMS is probably better than no SMS but there is little difference between the SMS options themselves both in terms of framing and timing
-- the SMS interventions only really effect 18 month and 48 month vaccinations, with little to no effect on other ages
-
-# Introduction
-
-This is a draft statistical report for the AuTOMATIC trial results.
 
 # Methods
 
@@ -91,7 +82,8 @@ Each day, the SmartVax system would identify which children had received a vacci
 
 ## Outcomes
 
-
+1. On-time vaccination, defined as vaccination administration no more than 28 days after the due date (and no earlier than 28 days before the due date).
+2. Time to vaccination administration, defined as the day of vaccination administration relative to the due date censored at day 28 days after the due date (range from -28 to 28 days).
 
 ## System Data Considerations
 
@@ -203,7 +195,7 @@ Y_{i} &\sim \text{Bernoulli}(\pi_i) \\
 \pi_i &= \text{logit}^{-1}(\eta_i) \\
 \eta_i &= x_{\text{arm}_i}^\mathsf{T}\beta + w_{\text{age}_i}^{\mathsf{T}}\alpha + \xi_{\text{epoch}_i} + \zeta_{\text{clinic}_i} \\
 \beta_1 &\sim \text{Normal}(\text{logit}^{-1}(0.8), 2.5^2) \\
-\beta_2,\ldots,\beta_{13} &\sim \text{Normal}(0, 2.5^2) \\
+\beta_2,\ldots,\beta_{13} &\sim \text{Normal}(0, 1^2) \\
 \alpha_1,\ldots,\alpha_5 &\sim \text{Normal}(0, 2.5^2) \\
 \zeta_c | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
 \xi_1 &= 0 \\
@@ -239,13 +231,13 @@ $$
 \eta_{id} &= s_{\text{age}_i}(d) + x_{\text{arm}_i}^\mathsf{T}\beta + \xi_{\text{epoch}_i} + \zeta_{\text{clinic}_i} \\
 s_\text{age}(d) &= \alpha_{\text{age},0} + \alpha_{\text{age},1}d + \textstyle\sum_{m=3}^M \alpha_{\text{age},m} Z_{md} \\
 \beta &\sim \text{Normal}(0, 1) \\
-\alpha_{\text{age},0} &\sim \text{Normal}(0, 1) \\
-\alpha_{\text{age},1} &\sim \text{Normal}(0, 1) \\
+\alpha_{\text{age},0} &\sim \text{Normal}(0, 2.5^2) \\
+\alpha_{\text{age},1} &\sim \text{Normal}(0, 2.5^2) \\
 \alpha_{\text{age},m} | \tau_{\text{day}, \text{age}} &\sim \text{Normal}(0, \tau^2_{\text{day}, \text{age}}) \\
 \xi_1 &= 0 \\
 \xi_{t} | \tau_{\text{epoch}} &\sim \text{Normal}(\xi_{t-1}, \tau^2_{\text{epoch}}) \\
 \zeta_c | \tau_{\text{clinic}} &\sim \text{Normal}(0, \tau^2_{\text{clinic}}) \\
-\tau_{\text{day}, \text{age}} &\sim \text{Student-t}^+(3, 0, 10^2) \\
+\tau_{\text{day}, \text{age}} &\sim \text{Student-t}^+(3, 0, 1) \\
 \tau_{\text{epoch}},\tau_{\text{clinic}} &\sim \text{Student-t}^+(3, 0, 1) \\
 \end{aligned}
 $$
@@ -402,7 +394,40 @@ Posterior summaries for the conditional treatment effects are reported in `\auto
 
 \clearpage
 
+## Secondary outcome: time of administration for index vaccination
+
+### Main analysis
+
+When analysed as time-varying interventions, posterior differences were elevated slightly compared to those obtained from the primary analysis (@fig-vax-tte-odds-arm-index for conditional odds ratios relative to no SMS and @fig-vax-tte-diff-rmst-index for differences in vaccination by day 28 and restricted mean survival time relative to no SMS). Posterior median differences in on-time vaccination were about 0.06 up to 0.10 for the best performing arm.
+
+![Posterior conditional odds ratio effect of SMS intervention (relative to control). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](/out/time-to-event/figures/vax-tte-odds-arm-index){#fig-vax-tte-odds-arm-index}
+
+![Posterior conditional odds ratio effect of epoch (relative to most recent), clinic, and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](/out/time-to-event/figures/vax-tte-odds-epoch-clinic-index){#fig-vax-tte-odds-epoch-clinic-index}
+
+![Posterior difference of standardised proportion vaccinated and restricted mean survival time to day 28 by SMS message.](/out/time-to-event/figures/vax-tte-diff-rmst-index){#fig-vax-tte-diff-rmst-index}
+
+![Posterior age-specific reference (no SMS) hazard and cumulative vaccination curves.](/out/time-to-event/figures/vax-tte-odds-age-index){#fig-vax-tte-odds-age-index}
+
+\clearpage
+
+### Age-varying effects
+
+Beneficial effect of reminders on on-time vaccinations were consistently observed for 48 month and
+to a lesser extent 4 month and 18 month occasions (@fig-vax-tte-odds-arm-index-age-varying and @fig-vax-tte-diff-rmst-index-age-varying).
+
+![Posterior conditional odds ratio age-specific effect of SMS intervention (relative to control). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](/out/time-to-event/figures/vax-tte-odds-arm-index-age-varying){#fig-vax-tte-odds-arm-index-age-varying}
+
+![Posterior conditional odds ratio effect of epoch (relative to most recent), clinic, and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](/out/time-to-event/figures/vax-tte-odds-epoch-clinic-index-age-varying){#fig-vax-tte-odds-epoch-clinic-index-age-varying}
+
+![Age-specific posterior difference of proportion vaccinated and restricted mean survival time to day 28 by SMS message for "typical" clinic.](/out/time-to-event/figures/vax-tte-diff-rmst-index-age-varying){#fig-vax-tte-diff-rmst-index-age-varying}
+
+![Posterior age-specific reference (no SMS) hazard and cumulative vaccination curves.](/out/time-to-event/figures/vax-tte-odds-age-index-age-varying){#fig-vax-tte-odds-age-index-age-varying}
+
+\clearpage
+
 ## Secondary outcome: on-time all vaccinations
+
+### Main analysis
 
 When all SMS eligible vaccinations were considered, results were comparable to those obtained when restricting to index vaccinations, with a slight reduction in effect sizes (`\autoref{tbl-vax-ontime-timing-all-index}`{=latex} and @fig-vax-ontime-odds-arm-all-index). Posterior median standardised differences were consistently around 0.04.
 
@@ -426,21 +451,12 @@ When all SMS eligible vaccinations were considered, results were comparable to t
 
 ### Age-varying effects
 
-\clearpage
+![Posterior conditional odds ratio effect of SMS intervention (relative to control). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-arm-index-all-age-varying){#fig-vax-ontime-odds-arm-index-all-age-varying}
 
-## Secondary outcome: time of administration for index vaccination
+![Posterior conditional odds ratio effect of epoch (relative to most recent), clinic, and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-index-all-age-varying){#fig-vax-ontime-odds-epoch-clinic-index-all-age-varying}
 
-Age specific baseline hazards
+![Posterior difference of standardised proportion of on-time vaccinations by SMS message.](/out/primary/figures/vax-ontime-cf-difference-index-all-age-varying){#fig-vax-ontime-cf-difference-index-all-age-varying}
 
-![](/out/time-to-event/figures/vax-tte-odds-age-index){#fig-vax-tte-odds-age-index}
-
-![](/out/time-to-event/figures/vax-tte-odds-arm-index){#fig-vax-tte-odds-arm-index}
-
-![](/out/time-to-event/figures/vax-tte-odds-epoch-clinic-index){#fig-vax-tte-odds-epoch-clinic-index}
-
-\clearpage
-
-### Age-varying effects
 
 \clearpage
 
@@ -465,12 +481,8 @@ Posterior summaries are reported in @fig-vax-ontime-odds-arm-index-cc and `\auto
 ```{=latex}
 \input{../out/primary/tables/posterior-odds-trt-index-cc.tex}
 ```
-
 ![Posterior conditional odds ratio effect of epoch (relative to most recent), clinic, and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](../out/primary/figures/vax-ontime-odds-epoch-clinic-age-index-cc){#fig-vax-ontime-odds-epoch-clinic-age-index-cc}
 
 ![Posterior summaries of additive conditional log-odds effects of SMS interventions.](../out/primary/figures/vax-ontime-logodds-additive-interaction-index-cc){#fig-vax-ontime-logodds-additive-interaction-index-cc}
 
 ![Posterior difference of standardised proportion of on-time vaccinations by SMS message.](/out/primary/figures/vax-ontime-cf-difference-index-cc){#fig-vax-ontime-cf-difference-index-cc}
-
-## Supplemental analysis: age subgroup analyses of vaccination timing
-
