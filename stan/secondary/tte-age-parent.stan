@@ -48,12 +48,6 @@ transformed parameters {
                                              * z_time[(1 + (i - 1) * S) : (
                                              i * S)];
   }
-  // age-specific spline smooths
-  for (i in 1 : nsW) {
-    beta_time[(1 + (i - 1) * S) : (i * S)] = tau_time[i]
-                                             * z_time[(1 + (i - 1) * S) : (
-                                             i * S)];
-  }
 }
 model {
   // linear predictor
