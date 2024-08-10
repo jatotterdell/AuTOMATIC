@@ -47,20 +47,6 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
-
-arm_labels <- get_intervention_map() |>
-  mutate(
-    sms_time = case_when(
-      timing == 1 ~ -14,
-      timing == 2 ~ 0,
-      timing == 3 ~ 7
-    ),
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Positive", "Negative", "Neutral", "Social norms"))
-  )
-
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome")) |>
   filter(sms_eligible) |>
   arrange(date_vax_due) |>
@@ -98,11 +84,6 @@ dat_all_tte <- dat_all |>
     y = as.integer(ttec == time) * event,
     time2 = time + 15
   )
-
-dat_all_tte_sub <- dat_all_tte |>
-  filter(!(agegrp > 1 & time < -14)) |>
-  filter(!(agegrp == 1 & time > 21)) |>
-  mutate(agefac = factor(age))
 
 clinic_label <- dat_all |>
   select(clinic, clinic_id) |>
@@ -246,7 +227,7 @@ fit <- stanmod$sample(
   iter_warmup = 250,
   iter_sampling = 250,
   adapt_delta = 0.95,
-  refresh = 10
+  refresh = 1
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying-data.rds"))
