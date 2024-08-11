@@ -462,6 +462,15 @@ When all SMS eligible vaccinations were considered, results were comparable to t
 
 ## Secondary outcome: time of administration for all vaccinations
 
+![Posterior conditional odds ratio effect of SMS intervention (relative to control). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](/out/time-to-event/figures/vax-tte-odds-arm-index-all){#fig-vax-tte-odds-arm-index-all}
+
+![Posterior conditional odds ratio effect of epoch (relative to most recent), clinic, and age (relative to 12 months). Points indicate medians, rectangles indicate 80% credible interval, and lines indicate 95% credible interval.](/out/time-to-event/figures/vax-tte-odds-epoch-clinic-index-all){#fig-vax-tte-odds-epoch-clinic-index-all}
+
+![Posterior difference of standardised proportion vaccinated and restricted mean survival time to day 28 by SMS message.](/out/time-to-event/figures/vax-tte-diff-rmst-index-all){#fig-vax-tte-diff-rmst-index-all}
+
+![Posterior age-specific reference (no SMS) hazard and cumulative vaccination curves.](/out/time-to-event/figures/vax-tte-odds-age-index-all){#fig-vax-tte-odds-age-index-all}
+
+
 \clearpage
 
 # Appendix {.unnumbered}

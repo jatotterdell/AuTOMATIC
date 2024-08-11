@@ -418,7 +418,7 @@ drws$lor_age <- drws$lor_age - drws$lor_age[4]
 drws$beta_trt_c <- get_design()$Q %**% drws$beta_trt
 drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
 drws_sub <- resample_draws(drws, ndraws = 500)
-loo_primary <- fit$loo(cores = 8)
+loo_primary <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -776,7 +776,7 @@ drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamm
 drws$eta <- c(drws$beta_trt[1], drws$beta_trt[1] + drws$beta_trt[2])
 drws$lor <- c(rvar(0), rep(drws$beta_trt[2], 12))
 drws_sub <- resample_draws(drws, ndraws = 500)
-loo_shared <- fit$loo(cores = 8)
+loo_shared <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -1181,7 +1181,7 @@ drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "g
 drws$eta <- standat_log_sens2$Xdes %**% t(drws$beta_trt)
 drws$lor <- drws$eta - drws$eta[1, ]
 drws_sub <- resample_draws(drws, ndraws = 500)
-loo_age_shared <- fit$loo(cores = 8)
+loo_age_shared <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -1245,7 +1245,7 @@ fit <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens4.rds"))
 drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch", "gamma_parent")))
 drws$eta <- standat_log_sens4$Xdes %**% t(drws$beta_trt)
 drws$lor <- drws$eta - drws$eta[1, ]
-loo_age_shared_timing <- fit$loo(cores = 8)
+loo_age_shared_timing <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}

@@ -1147,7 +1147,7 @@ p_epoch
 p_timing
 ```
 
-# Mode Results: Age-varying
+# Model Results: Age-varying
 
 ```{r}
 #| label: model-age-varying

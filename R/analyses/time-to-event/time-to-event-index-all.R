@@ -229,5 +229,9 @@ fit <- stanmod$sample(
   adapt_delta = 0.95,
   refresh = 1
 )
+fit$save_output_files(file.path(out_mods, "tte-index-all-varying"))
+fit$save_metric_files(file.path(out_mods, "tte-index-all-varying"))
+fit$save_data_file(file.path(out_mods, "tte-index-all-varying"))
+fit$save_config_files(file.path(out_mods, "tte-index-all-varying"))
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying-data.rds"))
