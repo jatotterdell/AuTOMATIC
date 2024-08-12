@@ -8,11 +8,6 @@ library(mgcv)
 library(HDInterval)
 library(matrixStats)
 
-library(paletteer)
-library(ggdist)
-library(gt)
-library(patchwork)
-
 options(mc.cores = 8)
 readRenviron(".env")
 refit_model <- TRUE
