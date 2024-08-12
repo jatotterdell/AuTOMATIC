@@ -183,55 +183,71 @@ make_model_data <- function(dat_tte, tt_seq, k) {
   ))
 }
 
-# No epoch ----
-stanmod_noepoch <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-noepoch.stan"))
 dd_noepoch <- make_model_data(dat_all_tte, tte_seq, 8)
-fit <- stanmod_noepoch$sample(
-  data = dd_noepoch,
-  seed = 98157,
-  chains = 4,
-  parallel_chains = 4,
-  iter_warmup = 250,
-  iter_sampling = 250,
-  adapt_delta = 0.95,
-  refresh = 1
-)
-fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all-no-epoch.rds"))
-saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-all-no-epoch-data.rds"))
-
-# Primary ----
-stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent.stan"))
 dd <- make_model_data(dat_all_tte, tte_seq, 8)
 dd$N_epochs <- max(dat_all$epoch)
 dd$sd_epoch <- 1
-fit <- stanmod$sample(
-  data = dd,
-  seed = 98157,
-  chains = 4,
-  parallel_chains = 4,
-  iter_warmup = 250,
-  iter_sampling = 250,
-  adapt_delta = 0.95,
-  refresh = 1
-)
-fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all.rds"))
-saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-data.rds"))
 
-# Age-specific effect ----
-stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-age-varying.stan"))
+# No epoch ----
+# stanmod_noepoch <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-noepoch.stan"))
+# fit <- stanmod_noepoch$sample(
+#   data = dd_noepoch,
+#   seed = 98157,
+#   chains = 4,
+#   parallel_chains = 4,
+#   iter_warmup = 250,
+#   iter_sampling = 250,
+#   adapt_delta = 0.95,
+#   refresh = 1
+# )
+# fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all-no-epoch.rds"))
+# saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-all-no-epoch-data.rds"))
+
+# # Primary ----
+# stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent.stan"))
+# fit <- stanmod$sample(
+#   data = dd,
+#   seed = 98157,
+#   chains = 4,
+#   parallel_chains = 4,
+#   iter_warmup = 250,
+#   iter_sampling = 250,
+#   adapt_delta = 0.95,
+#   refresh = 1
+# )
+# fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all.rds"))
+# saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-data.rds"))
+
+# # Age-specific effect ----
+# stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-age-varying.stan"))
+# fit <- stanmod$sample(
+#   data = dd,
+#   seed = 98157,
+#   chains = 4,
+#   parallel_chains = 4,
+#   iter_warmup = 250,
+#   iter_sampling = 250,
+#   adapt_delta = 0.95,
+#   refresh = 1
+# )
+# fit$save_output_files(file.path(out_mods, "tte-index-all-varying"))
+# fit$save_metric_files(file.path(out_mods, "tte-index-all-varying"))
+# fit$save_data_file(file.path(out_mods, "tte-index-all-varying"))
+# fit$save_config_files(file.path(out_mods, "tte-index-all-varying"))
+# fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying.rds"))
+# saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying-data.rds"))
+
+# Age-specific effect no epoch ----
+stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-age-varying-noepoch.stan"))
+dir.create(file.path(out_mods, "tte-index-all-varying-noepoch"), showWarnings = FALSE)
 fit <- stanmod$sample(
-  data = dd,
+  data = dd_noepoch,
+  output_dir = file.path(out_mods, "tte-index-all-varying-noepoch"),
   seed = 98157,
-  chains = 4,
-  parallel_chains = 4,
-  iter_warmup = 250,
-  iter_sampling = 250,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
   adapt_delta = 0.95,
   refresh = 1
 )
-fit$save_output_files(file.path(out_mods, "tte-index-all-varying"))
-fit$save_metric_files(file.path(out_mods, "tte-index-all-varying"))
-fit$save_data_file(file.path(out_mods, "tte-index-all-varying"))
-fit$save_config_files(file.path(out_mods, "tte-index-all-varying"))
-fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying.rds"))
-saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying-data.rds"))
