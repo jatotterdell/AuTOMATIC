@@ -86,3 +86,49 @@ where the messages are:
 - 3, 7, 11 - negative
 - 4, 8, 12 - social norm
 
+## Randomisation Lists
+
+Randomisation lists were updated on the following dates:
+
+```sh
+2021-01-12 10:29:11
+2021-08-18 04:04:19
+2021-10-09 04:05:50
+2021-12-18 04:20:35
+2022-02-08 04:10:41 (error which was corrected two days later)
+2022-02-10 10:56:40
+2022-03-29 04:20:20
+2022-05-19 04:20:35
+2022-06-28 04:27:19
+2022-08-10 04:30:51
+2022-09-22 04:35:30
+2022-11-25 04:36:48
+2023-01-08 04:39:35
+2023-02-24 04:42:23
+2023-04-21 04:48:16
+2023-06-24 04:51:32
+2023-08-23 04:54:32
+2023-11-04 05:00:00
+```
+
+The actual randomisation records themselves are stored in a PostgreSQL dump file on the USyd RDS
+
+```sh
+automatic-platinumc-vm-archive/data/dbbackups/automatic-platinumc-dbs-2024-05-13-final-backup.sql
+```
+
+To access you'll need to setup PostgreSQL locally.
+I moved the dump file to `/var/lib/postgres` and ran
+
+```sh
+createdb admin
+psql admin < automatic-platinumc-dbs-2024-05-13-final-backup.sql
+psql --list
+```
+
+To query, I gave my PostgreSQL user permissions
+
+```sh
+psql automatic
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO 'user_name';
+```
