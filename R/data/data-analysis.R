@@ -15,12 +15,37 @@ library(qs)
 
 readRenviron(".env")
 
-drop_ctrl_date <- date("2021-12-17") + days(28)
+drop_ctrl_date <- date("2021-12-17")
+drop_ctrl_due_date <- drop_ctrl_date + days(28)
 
+dat_rand_lists <- dplyr::tibble(
+  rand_list_id = 1:17,
+  rand_list_start = as.Date(c(
+    "2021-01-01",
+    "2021-08-18",
+    "2021-10-09",
+    "2021-12-18",
+    "2022-02-10",
+    "2022-03-29",
+    "2022-05-19",
+    "2022-06-28",
+    "2022-08-10",
+    "2022-09-22",
+    "2022-11-25",
+    "2023-01-08",
+    "2023-02-24",
+    "2023-04-21",
+    "2023-06-24",
+    "2023-08-23",
+    "2023-11-04"
+  ))
+)
 
 # Data ----
 dat_trans <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
-
+dat_rand_dates <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-dates.qs")) |>
+  select(-randomisation_outcome)
+# dat_rand_lists <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-list-dates.qs"))
 
 # Analysis dataset ---
 dat_analysis <- dat_trans |>
@@ -32,6 +57,17 @@ dat_analysis <- dat_trans |>
   filter(!is.na(age)) |>
   mutate(sms_eligible = is.na(tt_vax_cens) | tt_vax_cens >= -14)
 
+# Add randomisation dates
+# and randomisation cohorts
+dat_analysis <- left_join(
+  dat_analysis,
+  dat_rand_dates,
+  join_by(parent_id)
+) |>
+  left_join(
+    dat_rand_lists,
+    join_by(closest(rand_date >= rand_list_start))
+  )
 
 # First vaccinations ----
 # Just flag the first vaccination occasion post-randomisation
@@ -88,14 +124,14 @@ dat_analysis <- left_join(
 # was contemperaneous to control availability
 dat_analysis <- dat_analysis |>
   mutate(
-    cc_vax = if_else(date_vax_due <= drop_ctrl_date, 1, 0)
+    cc_parent = if_else(rand_date <= drop_ctrl_date, 1, 0),
+    cc_vax = if_else(date_vax_due <= drop_ctrl_due_date, 1, 0)
   ) |>
   mutate(
-    cc_parent_index = any(date_vax_due[vax_index] <= drop_ctrl_date),
-    cc_parent_first = any(date_vax_due[vax_first] <= drop_ctrl_date),
+    cc_parent_index = any(date_vax_due[vax_index] <= drop_ctrl_due_date),
+    cc_parent_first = any(date_vax_due[vax_first] <= drop_ctrl_due_date),
     .by = parent_id
   )
-
 
 # Save ----
 qsave(dat_analysis, file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
