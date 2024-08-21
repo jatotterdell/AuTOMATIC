@@ -52,7 +52,7 @@ dat_analysis <- dat_trans |>
   select(
     parent_id, child_id, clinic_id, rand, ctrl,
     age, date_vax_due, date_vax_rec, vax_name_rec, date_sms_due, date_sms_rec,
-    tt_vax, tt_vax_cens, tt_sms, tt_sms_vax, vax_rec, vax_rec_ot
+    tt_vax, tt_vax_cens, tt_sms, tt_sms_vax, tt_sms_snd_vax, vax_rec, vax_rec_ot
   ) |>
   filter(!is.na(age)) |>
   mutate(sms_eligible = is.na(tt_vax_cens) | tt_vax_cens >= -14)

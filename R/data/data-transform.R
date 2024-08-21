@@ -200,6 +200,13 @@ dat <- raw_data |>
       TRUE ~ lead(product_name_of_vaccine_administered)
     ),
     date_sms_due = date(expected_date_sms_sent),
+    date_sms_snd = case_when(
+      # If Sunday gets sent Monday, if Saturday gets sent Friday
+      is.na(date_sms_due) ~ NA_Date_,
+      wday(date_sms_due) == 1 ~ date_sms_due + 1,
+      wday(date_sms_due) == 7 ~ date_sms_due - 1,
+      TRUE ~ date_sms_due
+    ),
     date_sms_rec = date(case_when(
       # Sometimes actual row lines up with expected row
       abs(expected_date_sms_sent - actual_date_sms_sent) <= 1 ~ actual_date_sms_sent,
@@ -248,7 +255,8 @@ dat <- dat |>
   mutate(
     tt_vax = interval(date_vax_due, date_vax_rec) %/% days(1),
     tt_sms = interval(date_sms_due, date_sms_rec) %/% days(1),
-    tt_sms_vax = interval(date_vax_due, date_sms_rec) %/% days(1)
+    tt_sms_vax = interval(date_vax_due, date_sms_rec) %/% days(1),
+    tt_sms_snd_vax = interval(date_vax_due, date_sms_snd) %/% days(1),
   ) |>
   mutate(
     # Positive censoring, if vax is too late, it could be for the subsequent vaccine, some conservative limits
