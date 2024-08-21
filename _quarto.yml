@@ -36,3 +36,5 @@ knitr:
 execute: 
   warning: false
   message: false
+  freeze: true
+
