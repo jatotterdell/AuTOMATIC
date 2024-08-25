@@ -109,15 +109,119 @@ standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
 
 # Primary Model ----
 
+## Frequentist checks
+library(bayestestR)
+library(mgcv)
+
+Xdes <- model.matrix(
+  ~ tim_fac * frm_fac,
+  data = droplevels(arm_labels[-1, ]),
+  contrasts.arg = list(tim_fac = contr.equalprior, frm_fac = contr.equalprior)
+)
+colnames(Xdes)[1] <- "sms"
+colnames(Xdes)[2:3] <- c("t1", "t2")
+colnames(Xdes)[4:6] <- c("f1", "f2", "f3")
+colnames(Xdes)[7:12] <- c("t1f1", "t2f1", "t1f2", "t2f2", "t1f3", "t2f3")
+Xdes2 <- rbind(0, Xdes)
+
+arm_design <- bind_cols(arm_labels, as_tibble(Xdes2)) |>
+  select(arm, sms, t1:t2f3)
 
 dat_log_fac <- dat_log |>
+  left_join(
+    arm_design,
+    by = "arm"
+  ) |>
   mutate(
     arm = factor(arm),
     age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
-    clinic = factor(clinic)
+    clinic = factor(clinic),
+    tim_fac = factor(if_else(timing == 0, 1, timing)),
+    frm_fac = factor(if_else(framing == 0, 1, framing))
+  )
+dat_log_fac_cc <- dat_log_cc |>
+  left_join(
+    arm_design,
+    by = "arm"
+  ) |>
+  mutate(
+    arm = factor(arm),
+    age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
+    clinic = factor(clinic),
+    tim_fac = factor(if_else(timing == 0, 1, timing)),
+    frm_fac = factor(if_else(framing == 0, 1, framing))
   )
 
-library(mgcv)
+
+fit0 <- gam(
+  y ~ sms + age + clinic + s(epoch, k = 8),
+  data = dat_log_fac,
+  family = binomial()
+)
+fit1 <- gam(
+  y ~ sms + t1 + t2 + f1 + f2 + f3 + age + clinic + s(epoch, k = 8),
+  data = dat_log_fac,
+  family = binomial()
+)
+fit2 <- gam(
+  y ~ sms + t1 + t2 + f1 + f2 + f3 +
+    t1f1 + t2f1 + t1f2 + t2f2 + t1f3 + t2f3 +
+    age + clinic + s(epoch, k = 8),
+  data = dat_log_fac,
+  family = binomial()
+)
+
+exp(coef(fit0)[2])
+exp(Xdes2[, 1:6] %*% coef(fit1)[2:7])
+exp(Xdes2[, 1:12] %*% coef(fit2)[2:13])
+
+fit0 <- gam(
+  y ~ sms + age + clinic + s(epoch, k = 8),
+  data = dat_log_fac_cc,
+  family = binomial()
+)
+fit1 <- gam(
+  y ~ sms + t1 + t2 + f1 + f2 + f3 + age + clinic + s(epoch, k = 8),
+  data = dat_log_fac_cc,
+  family = binomial()
+)
+fit2 <- gam(
+  y ~ sms + t1 + t2 + f1 + f2 + f3 +
+    t1f1 + t2f1 + t1f2 + t2f2 + t1f3 + t2f3 +
+    age + clinic + s(epoch, k = 8),
+  data = dat_log_fac_cc,
+  family = binomial()
+)
+
+eff <- coef(fit0)[2]
+se <- sqrt(vcov(fit0)[2, 2])
+exp(c(eff - qnorm(1 - 0.05 / 2) * se, eff, eff + qnorm(1 - 0.05 / 2) * se))
+exp(c(eff - qnorm(1 - 0.01 / 2) * se, eff, eff + qnorm(1 - 0.01 / 2) * se))
+exp(c(eff - qnorm(1 - 0.005 / 2) * se, eff, eff + qnorm(1 - 0.005 / 2) * se))
+pval <- 2 * (1 - pnorm(eff / se))
+
+exp(Xdes2[, 1:6] %*% coef(fit1)[2:7])
+
+eff <- drop(Xdes2[, 1:6] %*% coef(fit1)[2:7])
+V <- vcov(fit1)[2:7, 2:7]
+se <- sqrt(diag(Xdes2[, 1:6] %*% V %*% t(Xdes2[, 1:6])))
+
+exp(rbind(
+  eff - qnorm(1 - 0.05 / 2) * se,
+  eff,
+  eff + qnorm(1 - 0.05 / 2) * se
+))
+
+eff <- drop(Xdes2[, 1:12] %*% coef(fit2)[2:13])
+V <- vcov(fit2)[2:13, 2:13]
+se <- sqrt(diag(Xdes2[, 1:12] %*% V %*% t(Xdes2[, 1:12])))
+
+exp(rbind(
+  eff - qnorm(1 - 0.05 / 2) * se,
+  eff,
+  eff + qnorm(1 - 0.05 / 2) * se
+))
+
 # Frequentist consistent with Bayes results
 ff <- gam(
   y ~ arm + age + clinic + s(epoch, k = 8),
@@ -126,7 +230,7 @@ ff <- gam(
 )
 ff <- gamm(
   y ~ arm + age + s(epoch, k = 8),
-  random = list(clinic = ~ 1),
+  random = list(clinic = ~1),
   data = dat_log_fac,
   family = binomial(),
 )
@@ -182,6 +286,20 @@ if (refit_model) {
   )
   fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
 }
+
+# No interaction model ----
+stanmod <- cmdstan_model(mod_path)
+fit <- stanmod$sample(
+  data = standat_log_sens3,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97,
+  refresh = 25
+)
+fit$save_object(file.path(out_mods, "primary-model-index-sens3.rds"))
 
 # Timing only model ----
 if (refit_model) {

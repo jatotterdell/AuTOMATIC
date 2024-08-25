@@ -500,6 +500,7 @@ table_posterior_trt <- function(drws) {
     select(tim_fac, frm_fac, Arm, mean, sd, median, lo, hi, pr, pr_max) |>
     gt(groupname_col = "tim_fac", rowname_col = "frm_fac") |>
     fmt_number(c(mean, sd, median, lo, hi, pr, pr_max), decimals = 2) |>
+    fmt_number(pr, decimals = 3) |>
     cols_align("right") |>
     cols_align("left", columns = 1:2) |>
     tab_stub_indent(everything(), indent = 2) |>

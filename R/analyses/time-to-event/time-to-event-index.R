@@ -39,13 +39,31 @@ dat_all <- dat_all |>
     clinic = as.numeric(factor(clinic_id)),
     # epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1,
     # I've reduced epochs here due to sampling inefficiency
-    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% (28*4) + 1
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% (28 * 4) + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 10, 10, epoch))
+
+dat_all_cc <- dat_all |>
+  filter(rand_list_id %in% 1:3) |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    parent = as.numeric(fct_inorder(parent_id)),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    # epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1,
+    # I've reduced epochs here due to sampling inefficiency
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% (28 * 4) + 1
   ) |>
   mutate(epoch = if_else(epoch > 10, 10, epoch))
 
 dat_index <- dat_all |>
   filter(vax_index) |>
   filter(row_number() == 1, .by = parent_id)
+
+dat_index_cc <- dat_all_cc |>
+  filter(vax_index) |>
+  filter(epoch != 1)
 
 tte_seq <- seq(-14, 28, 1)
 tte_limit <- 28
@@ -118,6 +136,29 @@ dat_index_tte_noframing <- dat_index |>
   ) |>
   group_by(arm_active, age, control, timing, clinic, epoch, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
+
+dat_index_cc_tte <- dat_index_cc |>
+  select(id, arm, control, framing, timing, agegrp, clinic, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(filter(tte_seq_id_index, time >= -14), by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm, arm_active, age, control, framing, timing, clinic, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
 
 clinic_label <- dat_all |>
   select(clinic, clinic_id) |>
@@ -403,10 +444,10 @@ dd$sd_epoch <- 1
 fit <- stanmod$sample(
   data = dd,
   seed = 98157,
-  chains = 4,
-  parallel_chains = 4,
-  iter_warmup = 250,
-  iter_sampling = 250,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
   adapt_delta = 0.95,
   refresh = 10
 )
@@ -414,22 +455,22 @@ fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-data.rds"))
 
 
-# Age-specific effect
+# Age-specific effect ----
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-varying.stan"))
 fit <- stanmod$sample(
   data = dd,
   seed = 98157,
-  chains = 4,
-  parallel_chains = 4,
-  iter_warmup = 250,
-  iter_sampling = 250,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
   adapt_delta = 0.95,
   refresh = 10
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-varying.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-varying-data.rds"))
 
-# Age-specific timing-shared
+# Age-specific timing-shared ----
 dd <- make_model_timing_shared_data(dat_index_tte_noframing, tte_seq, 8, 15)
 dd$epoch <- dat_index_tte_noframing$epoch
 dd$N_epochs <- 10
@@ -446,3 +487,19 @@ fit <- stanmod$sample(
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-varying-shared-framing.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-varying-shared-framing-data.rds"))
+
+# Contemporaneous with control ----
+dd_noepoch <- make_model_data(dat_index_cc_tte, tte_seq, 8, 15)
+
+fit <- stanmod_noepoch$sample(
+  data = dd_noepoch,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.95,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch.rds"))
+saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-data.rds"))
