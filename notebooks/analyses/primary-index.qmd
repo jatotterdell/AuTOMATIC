@@ -32,7 +32,7 @@ library(patchwork)
 # Tables
 library(gt)
 
-options(mc.cores = 8)
+# options(mc.cores = 8)
 readRenviron(".env")
 refit_model <- FALSE
 
@@ -407,7 +407,7 @@ drws_cc$beta_trt_c <- get_design()$Q %**% drws_cc$beta_trt
 drws_cc$beta_me <- get_design()$Xmain %**% drws_cc$beta_trt_c
 drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
 
-loo_primary <- fit$loo(cores = 12)
+loo_primary <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -418,6 +418,10 @@ loo_primary <- fit$loo(cores = 12)
 #| label: model-diagnostic-summary
 fit$diagnostic_summary()
 fit_cc$diagnostic_summary()
+```
+
+```{r}
+fit$summary("beta_trt")
 ```
 
 :::
@@ -1072,17 +1076,24 @@ This section reports on model results in which all SMS combinations are assumed 
 #| code-summary: Model fit
 # Model ----
 # Model is run in R/analyses/primary/primary-index.R
+rm(fit)
+rm(fit_cc)
+rm(drws)
+rm(drws_cc)
+rm(drws_sub)
+rm(drws_sub_cc)
+
 fit <- readRDS(file.path(out_mods, "primary-model-index-sens2.rds"))
 fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
 
 # Draws ----
-drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+drws <- as_draws_rvars(fit$draws())
 drws$eta <- standat_log_sens2$Xdes %**% drws$beta_trt
 drws$lor <- drws$eta - drws$eta[1]
 drws_sub <- resample_draws(drws, ndraws = 500)
 
 # Contemporaneous with controls posterior ----
-drws_cc <- as_draws_rvars(fit_cc$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+drws_cc <- as_draws_rvars(fit_cc$draws())
 drws_cc$eta <- standat_log_cc_sens2$Xdes %**% drws_cc$beta_trt
 drws_cc$lor <- drws_cc$eta - drws_cc$eta[1]
 drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
@@ -1102,6 +1113,8 @@ fit_cc$diagnostic_summary()
 
 :::
 
+### Parameter Summaries
+
 ```{r}
 #| label: tbl-posterior-odds-trt-first-shared-effect
 #| code-summary: Generate posterior summary table
@@ -1110,7 +1123,7 @@ fit_cc$diagnostic_summary()
 tibble(
   arm = c("No SMS", "Any SMS"),
   posterior = exp(c(rvar(0), drws$beta_trt[2]))
-) |> 
+) |>
   mutate(
     mean = mean(posterior),
     sd = sd(posterior),
@@ -1135,6 +1148,105 @@ tibble(
   tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
 ```
 
+### Posterior predictive summaries
+
+```{r}
+#| label: fig-posterior-predictive-summary-sens2
+#| fig-cap: Posterior predictive summary for model terms.
+yppc <- posterior_predict(drws_sub, standat_log_sens2)
+ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
+  mutate(
+    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
+    age = factor(age, labels = age_label$age_lab),
+    clinic = fct_rev(factor(clinic, labels = clinic_label$clinic_lab)),
+    epoch = factor(epoch, label = epoch_label$epoch_lab)
+  )
+p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
+p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
+p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
+p4 <- ppc_plot(ppc_dat, clinic) + labs(y = "Clinic")
+g1 <- (p1 | p2) +
+  plot_layout(guides = "collect")
+g2 <- (p3 | p4) +
+  plot_layout(guides = "collect")
+g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
+g
+```
+
+## Reduced Model Results - No timing/framing interaction
+
+
+```{r}
+#| label: model-sens3
+#| code-summary: Model fit
+# Model ----
+rm(fit)
+rm(drws)
+rm(drws_sub)
+
+fit <- readRDS(file.path(out_mods, "primary-model-index-sens3.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch", "tau_clinic", "tau_epoch")))
+drws$eta <- standat_log_sens3$Xdes %**% drws$beta_trt
+drws$lor <- drws$eta - drws$eta[1]
+drws_sub <- resample_draws(drws, ndraws = 500)
+
+loo_sens3 <- fit$loo()
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-sens3
+fit$diagnostic_summary()
+```
+
+```{r}
+#| label: model-summary-sens3
+fit$summary(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch", "tau_clinic", "tau_epoch")) |>
+  print(n = Inf)
+```
+
+:::
+
+### Parameter Summaries
+
+```{r}
+#| label: tbl-posterior-odds-trt-sens3
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio for any SMS compared to none.
+table_posterior_trt(drws)
+```
+
+### Posterior predictive summaries
+
+```{r}
+#| label: fig-posterior-predictive-summary-sens3
+#| fig-cap: Posterior predictive summary for model terms.
+yppc <- posterior_predict(drws_sub, standat_log_sens3)
+ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
+  mutate(
+    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
+    age = factor(age, labels = age_label$age_lab),
+    clinic = fct_rev(factor(clinic, labels = clinic_label$clinic_lab)),
+    epoch = factor(epoch, label = epoch_label$epoch_lab)
+  )
+p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
+p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
+p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
+p4 <- ppc_plot(ppc_dat, clinic) + labs(y = "Clinic")
+g1 <- (p1 | p2) +
+  plot_layout(guides = "collect")
+g2 <- (p3 | p4) +
+  plot_layout(guides = "collect")
+g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
+g
+```
+
 ## Reduced Model Results - Timing only
 
 ```{r}
@@ -1144,6 +1256,18 @@ tibble(
 # Model is run in R/analyses/primary/primary-index.R
 fit <- readRDS(file.path(out_mods, "primary-model-index-sens4.rds"))
 fit_cc <- readRDS(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws())
+drws$eta <- standat_log_sens4$Xdes %**% drws$beta_trt
+drws$lor <- drws$eta - drws$eta[1]
+drws_sub <- resample_draws(drws, ndraws = 2e3)
+
+# Contemporaneous with controls posterior ----
+drws_cc <- as_draws_rvars(fit_cc$draws())
+drws_cc$eta <- standat_log_cc_sens4$Xdes %**% drws_cc$beta_trt
+drws_cc$lor <- drws_cc$eta - drws_cc$eta[1]
+drws_cc_sub <- resample_draws(drws_cc, ndraws = 2e3)
 
 loo_sens4 <- fit$loo()
 ```
@@ -1160,6 +1284,77 @@ fit_cc$diagnostic_summary()
 
 :::
 
+### Parameter Summaries
+
+```{r}
+#| label: tbl-posterior-odds-trt-first-timing-shared
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio for any SMS compared to none.
+tibble(
+  arm = c("No SMS", "Day -14", "Day 0", "Day 7"),
+  posterior = exp(c(rvar(0), drws$lor[c(2, 6, 10)]))
+) |>
+  mutate(
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1),
+    pr_max = sapply(1:4, \(x) E(rfun(which.max)(posterior) == x))
+  ) |>
+  select(-posterior) |>
+  gt(rowname_col = "arm") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr, pr_max), decimals = 2) |>
+  fmt_number(pr, decimals = 3) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)",
+    pr_max = "Pr(max)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+```
+
+### Posterior predictive summaries
+
+```{r}
+#| label: fig-posterior-predictive-summary-model-timing-shared
+#| fig-cap: Posterior predictive summary for model terms.
+yppc <- posterior_predict(drws_sub, standat_log_sens4)
+ppc_dat <- bind_cols(dat_log, tibble(yppc = yppc)) |>
+  mutate(
+    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
+    age = factor(age, labels = age_label$age_lab),
+    clinic = fct_rev(factor(clinic, labels = clinic_label$clinic_lab)),
+    epoch = factor(epoch, label = epoch_label$epoch_lab)
+  )
+p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
+p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
+p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
+p4 <- ppc_plot(ppc_dat, clinic) + labs(y = "Clinic")
+g1 <- (p1 | p2) +
+  plot_layout(guides = "collect")
+g2 <- (p3 | p4) +
+  plot_layout(guides = "collect")
+g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
+g
+```
+
+```{r}
+ppc_dat |>
+  summarise(y = mean(y), yppc = rvar_mean(yppc), .by = c(age, framing)) |>
+  ggplot(aes(y = framing, xdist = yppc)) +
+  facet_wrap(~age, scales = "free_x") +
+  stat_interval() +
+  geom_point(aes(x = y), colour = "red", shape = 20, size = 3)
+```
 
 # Model Results - Age-varying effects
 
@@ -1224,7 +1419,7 @@ p_arm <- bind_cols(
   scale_x_log10(breaks = c(0.5, 1, 2)) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
- ggsave(
+ggsave(
   file.path(out_figs, "vax-ontime-odds-arm-index-age-varying.pdf"),
   p_arm,
   device = cairo_pdf,
@@ -1373,7 +1568,7 @@ p_cf <- dat_log_cf |>
   ) +
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-  
+
 p_cf
 ```
 
@@ -1621,7 +1816,7 @@ fit <- readRDS(file.path(out_mods, "primary-model-index-age-sens4.rds"))
 drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
 drws$eta <- standat_log_sens4$Xdes %**% t(drws$beta_trt)
 drws$lor <- drws$eta - drws$eta[1, ]
-loo_age_shared_timing <- fit$loo(cores = 8)
+loo_age_shared_timing <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -1697,6 +1892,7 @@ print(
       "Arm-specific" = loo_primary,
       "Age-specific" = loo_agespec,
       "Intervention-shared" = loo_sens2,
+      "No interaction" = loo_sens3,
       "Timing-shared" = loo_sens4,
       "Age-specific intervention-shared" = loo_agespec_shared,
       "Age-specific timing-shared" = loo_age_shared_timing
@@ -1705,30 +1901,6 @@ print(
   simplify = FALSE,
   digits = 2
 )
-```
-
-## Age-specific subgroup analyses
-
-### 4-month
-
-```{r}
-stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_oneage_noepoch.stan"))
-standat_log_sub <- make_stan_data_logistic(filter(dat_log, age == 2))
-
-fit <- stanmod$sample(
-  data = standat_log_sub,
-  seed = 71245,
-  chains = 4,
-  parallel_chains = 4,
-  iter_warmup = 250,
-  iter_sampling = 250,
-  adapt_delta = 0.98
-)
-
-drw <- as_draws_rvars(fit$draws())
-
-eta <- standat_log_sub$Xdes %*% drw$beta_trt
-lor <- eta - eta[1]
 ```
 
 # Session {.appendix}

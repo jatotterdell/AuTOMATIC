@@ -31,7 +31,7 @@ library(patchwork)
 # Tables
 library(gt)
 
-options(mc.cores = 12)
+options(mc.cores = 8)
 readRenviron(".env")
 refit_model <- FALSE
 
@@ -605,7 +605,7 @@ drws_cc$beta_trt_c <- get_design()$Q %**% drws_cc$beta_trt
 drws_cc$beta_me <- get_design()$Xmain %**% drws_cc$beta_trt_c
 drws_cc_sub <- resample_draws(drws_cc, ndraws = 500)
 
-loo_primary <- fit$loo(cores = 12)
+loo_primary <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
@@ -1793,7 +1793,7 @@ fit <- readRDS(file.path(out_mods, "primary-model-first-age-sens4.rds"))
 drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
 drws$eta <- standat_log_sens4$Xdes %**% t(drws$beta_trt)
 drws$lor <- drws$eta - drws$eta[1, ]
-loo_age_shared_timing <- fit$loo(cores = 8)
+loo_age_shared_timing <- fit$loo()
 ```
 
 ::: {.callout-note collapse="true"}
