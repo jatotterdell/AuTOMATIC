@@ -262,7 +262,7 @@ dat <- dat |>
     # Positive censoring, if vax is too late, it could be for the subsequent vaccine, some conservative limits
     # given system drop out occurs anywhere from 28 to 31 days before next vax is due
     tt_cens_pos = case_when(
-      age %in% c(2, 4) ~ 28,
+      age %in% c(2, 4) ~ 31,
       age %in% c(6, 12) ~ 140,
       age %in% c(18, 48) ~ 140,
     )
@@ -272,12 +272,14 @@ dat <- dat |>
     # Usually negatives are due to a previous vax, e.g. 48-month receipt date is actually for 18-month vaccine
     tt_cens_neg = -28,
     # Apply censoring to time-to-vax
-    tt_vax_cens = if_else(between(tt_vax, tt_cens_neg, tt_cens_pos), tt_vax, NA_real_),
+    tt_vax_cens = if_else(between(tt_vax, tt_cens_neg, 28), tt_vax, NA_real_),
+    tt_vax_cens_ext = if_else(between(tt_vax, tt_cens_neg, tt_cens_pos), tt_vax, NA_real_),
     # Any vax received?
     vax_rec = if_else(!is.na(tt_vax_cens), 1, 0),
     # Vax received on time?
     # I currently count them as "on time" if they are 28 days either side of the due date
-    # This is arbitrary. Could be, say, (-14, 28), or (-21, 28) etc.
+    # This is to align with the system, where if a vax is received at say -21, they drop out and do not get an SMS
+    # This is somewhat arbitrary. Could be, say, (-14, 28), or (-21, 28) etc.
     vax_rec_ot = case_when(
       is.na(tt_vax_cens) ~ 0,
       between(tt_vax_cens, -28, 28) ~ 1,
