@@ -32,7 +32,6 @@ format:
 engine: knitr
 knitr:
   opts_chunk: 
-    dev: cairo_pdf
     R.options:
       width: 180
 

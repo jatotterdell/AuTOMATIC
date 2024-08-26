@@ -22,3 +22,7 @@ format:
     fig-align: center
     include-in-header:
       - file: includes.sty
+
+knitr:
+  opts_chunk: 
+    dev: cairo_pdf
