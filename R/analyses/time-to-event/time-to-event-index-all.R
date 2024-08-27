@@ -200,6 +200,7 @@ dd$sd_epoch <- 1
 
 # # Primary ----
 stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent.stan"))
+dir.create(file.path(out_mods, "tte-index-all"), showWarnings = FALSE)
 fit <- stanmod$sample(
   data = dd,
   output_dir = file.path(out_mods, "tte-index-all"),
