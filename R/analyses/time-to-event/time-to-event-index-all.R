@@ -199,19 +199,23 @@ dd$sd_epoch <- 1
 # saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-all-no-epoch-data.rds"))
 
 # # Primary ----
-# stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent.stan"))
-# fit <- stanmod$sample(
-#   data = dd,
-#   seed = 98157,
-#   chains = 4,
-#   parallel_chains = 4,
-#   iter_warmup = 250,
-#   iter_sampling = 250,
-#   adapt_delta = 0.95,
-#   refresh = 1
-# )
-# fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-all.rds"))
-# saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-data.rds"))
+stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent.stan"))
+fit <- stanmod$sample(
+  data = dd,
+  output_dir = file.path(out_mods, "tte-index-all"),
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.95,
+  refresh = 1
+)
+fit$save_output_files(file.path(out_mods, "tte-index-all"))
+fit$save_metric_files(file.path(out_mods, "tte-index-all"))
+fit$save_data_file(file.path(out_mods, "tte-index-all"))
+fit$save_config_files(file.path(out_mods, "tte-index-all"))
+
 
 # # Age-specific effect ----
 # stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-age-varying.stan"))
@@ -233,16 +237,16 @@ dd$sd_epoch <- 1
 # saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-all-varying-data.rds"))
 
 # Age-specific effect no epoch ----
-stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-age-varying-noepoch.stan"))
-dir.create(file.path(out_mods, "tte-index-all-varying-noepoch"), showWarnings = FALSE)
-fit <- stanmod$sample(
-  data = dd_noepoch,
-  output_dir = file.path(out_mods, "tte-index-all-varying-noepoch"),
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 500,
-  adapt_delta = 0.95,
-  refresh = 1
-)
+# stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-age-varying-noepoch.stan"))
+# dir.create(file.path(out_mods, "tte-index-all-varying-noepoch"), showWarnings = FALSE)
+# fit <- stanmod$sample(
+#   data = dd_noepoch,
+#   output_dir = file.path(out_mods, "tte-index-all-varying-noepoch"),
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 500,
+#   adapt_delta = 0.95,
+#   refresh = 1
+# )
