@@ -1,0 +1,463 @@
+---
+format:
+  revealjs: 
+    theme: simple
+    embed-resources: true
+    slide-number: true
+    show-slide-number: all
+    controls: true
+    height: 1080
+    width: 1920
+---
+
+```{r}
+#| label: setup
+
+# Data
+library(dplyr)
+library(tidyr)
+library(forcats)
+
+# Figures
+library(ggplot2)
+library(ggh4x)
+library(patchwork)
+
+# Tables
+library(gt)
+
+# Misc
+library(qs)
+library(showtext)
+
+font_add_google("news cycle", "News Cycle")
+
+theme_set(
+  theme_minimal(base_size = 12, base_family = "news cycle") +
+    theme(panel.grid.minor = element_blank())
+)
+
+tab_font <- \(x) opt_table_font(x, font = list(google_font(name = "News Cycle")))
+
+readRenviron(".env")
+
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+
+prnt_int <- \(x) format(x, big.mark = ",")
+```
+
+```{r}
+#| label: data
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+
+dat_all <- dat_all |>
+  mutate(
+    id = 1:n()
+  )
+
+dat_rnd <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-dates.qs"))
+dat_rnd_lst <- dplyr::tibble(
+  rand_list_id = 1:17,
+  rand_list_start = as.Date(c(
+    "2021-01-14",
+    "2021-08-18",
+    "2021-10-09",
+    "2021-12-18",
+    "2022-02-10",
+    "2022-03-29",
+    "2022-05-19",
+    "2022-06-28",
+    "2022-08-10",
+    "2022-09-22",
+    "2022-11-25",
+    "2023-01-08",
+    "2023-02-24",
+    "2023-04-21",
+    "2023-06-24",
+    "2023-08-23",
+    "2023-11-04"
+  ))
+)
+
+dat_rnd <- dat_all |>
+  select(parent_id) |>
+  distinct() |>
+  left_join(dat_rnd)
+dat_rnd <- left_join(
+  dat_rnd,
+  dat_rnd_lst,
+  join_by(closest(rand_date >= rand_list_start))
+) |>
+  arrange(rand_date)
+```
+
+<h1>The AuTOMATIC trial</h1>
+
+<h2>A multi-arm adaptive randomised controlled trial of text messaging to improve childhood immunisation coverage</h2>
+
+<hr>
+
+<h3>James Totterdell</h3>
+
+<h3>2022-08-26</h3>
+
+## SmartVax
+
+-   interrogates the practice clinical record databases (e.g. Best Practice™ or Medical Director™)
+-   identify children registered with practice who were age-eligible for a routine childhood vaccine dose
+-   automate the sending of a personalised SMS reminder to the parent from the clinic
+
+## SMS reminders
+
+![](sms-interventions.png)
+
+## Example message
+
+![](sms-example.png)
+
+# Study Design
+
+## Objectives
+
+-   does a text message improve vaccination timeliness?
+-   in particular:
+    -   is *a message* (irrespective of timing and framing) better than no message?
+    -   is *a particular message* better than no message?
+        -   particular timing?
+        -   particular framing?
+    -   is *a particular message* better than all other messages?
+
+## Outcomes
+
+Vaccination timeliness:
+
+-   on-time vaccination (within 28 days of scheduled due date)
+-   time to vaccination (relative to scheduled due date)
+
+## Randomisation
+
+-   initial target allocations:
+    -   control $0.2$
+    -   each of 12 message arms $0.8/12\approx 0.07$
+        -   $0.2$ to each framing
+        -   $\sim 0.27$ to each timing
+-   response adaptive randomisation after xxx index vaccinations
+    -   preference for the "best" message
+
+## Data collection limitations
+
+## Statistical models
+
+-   binary logistic regression for on-time vaccination
+    -   assume groups are distinct from the outset, despite timing of text message
+-   discrete-time hazard regression with time-varying intervention
+    -   assume groups are the same until timing of text message
+
+# Sample summaries
+
+## Parents and scheduled vaccinations
+
+There were 
+
+- `r prnt_int(nrow(dat_rnd))` parent ID's from `r nrow(distinct(select(dat_all, clinic_id)))` clinics randomised between `r min(dat_rnd$rand_date)` and `r max(dat_rnd$rand_date)` 
+- `r prnt_int(nrow(distinct(select(dat_all, child_id))))` children ID's with at least one scheduled vaccination
+- `r prnt_int(nrow(dat_all))` scheduled vaccinations, of which `r prnt_int(nrow(filter(dat_all, tt_vax_cens < -14)))` were vaccinated more than 14 days before the due date.
+
+```{r}
+#| label: fig-parents-randomised
+#| fig-cap-location: top
+#| fig-cap: Cumulative number of...
+#| fig-width: 12
+
+pdat_rnd <- dat_rnd |>
+  count(date = rand_date) |>
+  complete(date = seq.Date(min(date), max(date), by = "1 day"), fill = list(n = 0)) |>
+  mutate(cn = cumsum(n))
+pdat_due <- dat_all |>
+  count(date = date_vax_due) |>
+  complete(date = seq.Date(min(date), max(date), by = "1 day"), fill = list(n = 0)) |>
+  mutate(cn = cumsum(n))
+
+p1 <- ggplot(pdat_rnd, aes(date, cn)) +
+  geom_step() +
+  # geom_step(data = pdat_due) +
+  scale_x_date("Date randomised", date_breaks = "3 months", date_minor_breaks = "1 month") +
+  scale_y_continuous("Parents randomised", breaks = seq(0, 10000, 1000)) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+p2 <- ggplot(pdat_due, aes(date, cn)) +
+  geom_step() +
+  scale_x_date("Date vaccination due", date_breaks = "3 months", date_minor_breaks = "1 month") +
+  scale_y_continuous("Scheduled vaccinations", breaks = seq(0, 22000, 2000)) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+p1 | p2
+```
+
+::: {.notes}
+Amongst the 10,002 retained parents, 8,545 (85%) had one corresponding child, 1,344 (13%) had two, 103 (1%) had three, and 10 (0%) had four
+:::
+
+## Scheduled vaccination by age and clinic
+
+```{r}
+#| label: fig-vaccination-ages
+#| fig-cap-location: top
+#| fig-cap: |
+#|    Number of scheduled vaccinations by age (months) and clinic.
+#|    Light grey bars give total vaccinations, and dark grey bars *index* vaccinations.
+pdat_age_all <- dat_all |>
+  count(age) |>
+  mutate(p = n / sum(n))
+pdat_age_ind <- dat_all |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  count(age) |>
+  mutate(p = n / sum(n))
+
+pdat_clinic_all <- dat_all |>
+  count(clinic_id) |>
+  mutate(p = n / sum(n)) |>
+  arrange(desc(n)) |>
+  mutate(clinic_id = fct_inorder(clinic_id))
+pdat_clinic_ind <- dat_all |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  count(clinic_id) |>
+  mutate(p = n / sum(n))
+
+p1 <- ggplot(pdat_age_all, aes(factor(age), n)) +
+  geom_col(fill = "grey80") +
+  geom_col(data = pdat_age_ind) +
+  labs(x = "Age (months)", y = "Scheduled vaccinations") +
+  scale_y_continuous(breaks = seq(0, 5000, 500))
+p2 <- ggplot(pdat_clinic_all, aes(clinic_id, n)) +
+  geom_col(fill = "grey80") +
+  geom_col(data = pdat_clinic_ind) +
+  labs(x = "Clinic", y = "Scheduled vaccinations") +
+  scale_y_continuous(breaks = seq(0, 3000, 500)) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+(p1 | p2) +
+  plot_layout(widths = c(1, 2))
+```
+
+## Text message assigned to parent by cohort (ensuing interim)
+
+```{r}
+#| label: fig-parent-allocations
+#| fig-cap: |
+#|    Proportion of new parent's allocated to each message combination by cohort.
+#|    The start date for each cohort is given.
+#|    Vertical lines indicate target proportions under equal allocation without control (1/12).
+#|    Highlighted panels indicate control arm availability.
+pdat <- dat_rnd |>
+  # mutate(rand_lab = fct_inorder(paste0(rand_list_id, ": ", rand_list_start))) |>
+  count(randomisation_outcome, rand_list_id, rand_list_start) |>
+  mutate(p = n / sum(n), .by = c(rand_list_id, rand_list_start)) |>
+  mutate(randomisation_outcome = as.character(randomisation_outcome)) |>
+  left_join(arm_labels)
+
+pdat_n <- dat_rnd |>
+  count(rand_list_id) |>
+  rename(nlab = n) |>
+  mutate(nlab = prettyNum(nlab, big.mark = ","))
+
+pdat <- pdat |>
+  left_join(pdat_n, join_by(rand_list_id)) |>
+  mutate(rand_lab = paste0("**", rand_list_id, ": ", rand_list_start, "** (n = ", nlab, ")")) |>
+  mutate(rand_lab = fct_inorder(rand_lab))
+
+pdat |>
+  ggplot(aes(interaction(frm_fac, tim_fac), p)) +
+  facet_wrap(~rand_lab, ncol = 6) +
+  geom_col() +
+  geom_rect(
+    data = filter(pdat, rand_list_id < 4),
+    xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1,
+    fill = "yellow", alpha = 0.009
+  ) +
+  geom_hline(yintercept = 1 / 12, linetype = 2) +
+  coord_flip() +
+  scale_x_discrete("Message timing/framing", guide = guide_axis_nested(), limits = rev) +
+  scale_y_continuous(breaks = c(0, 0.1, 0.2)) +
+  labs(y = "Proportion of new parents allocated to message") +
+  theme(
+    text = element_text(size = 9), 
+    strip.text = ggtext::element_markdown(),
+    ggh4x.axis.nestline.y = element_line()
+  )
+```
+
+## Text message assigned to scheduled vaccination by clinic
+
+```{r}
+#| label: fig-clinic-allocations
+#| fig-cap: |
+#|    Proportion of scheduled vaccinations allocated to each message combination by clinic.
+#|    The start date for each cohort is given.
+#|    Vertical lines indicate target proportions under equal allocation without control (1/12).
+#|    Highlighted panels indicate clinics where no-one was assigned to control arm.
+pdat <- dat_all |>
+  count(rand, clinic_id) |>
+  mutate(p = n / sum(n), .by = clinic_id) |>
+  left_join(arm_labels, join_by(rand == randomisation_outcome))
+
+pdat |>
+  ggplot(aes(interaction(frm_fac, tim_fac), p)) +
+  facet_wrap(~clinic_id, ncol = 7) +
+  geom_col() +
+  geom_rect(
+    data = filter(pdat, !any(rand == 1), .by = clinic_id),
+    xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1,
+    fill = "yellow", alpha = 0.009
+  ) +
+  geom_hline(yintercept = 1 / 12, linetype = 2) +
+  coord_flip() +
+  scale_x_discrete("Message timing/framing", guide = guide_axis_nested(), limits = rev) +
+  scale_y_continuous(breaks = c(0, 0.1, 0.2)) +
+  labs(y = "Proportion of all scheduled vaccinations") +
+  theme(text = element_text(size = 9), ggh4x.axis.nestline.y = element_line())
+```
+
+## Timing of vaccination receipt
+
+```{r}
+#| label: empirical-timing
+#| fig-align: center
+#| fig-width: 14
+#| fig-height: 5
+tte_limit <- 28
+tte_seq <- seq(-28, tte_limit, 1)
+tte_seq_id <- expand_grid(id = dat_all$id, time = tte_seq)
+tte_int <- c(-14, 0, 7)
+timings <- tibble(
+  Timing = c("-14 days", "0 days", "7 days"),
+  day = c(-14, 0, 7)
+)
+dat_tte <- dat_all |>
+  select(id, rand, age, clinic_id, vax_rec_ot, tt_vax_cens) |>
+  left_join(select(arm_labels, randomisation_outcome, arm, tim_fac, frm_fac), join_by(rand == randomisation_outcome)) |>
+  mutate(
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(tte_seq_id, by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(time, arm, arm_active, tim_fac, frm_fac, age, clinic_id, vax_rec_ot, tt_vax_cens) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
+lifetable_age <- dat_tte |>
+  group_by(age, time) |>
+  summarise(n = sum(n), y = sum(y), .groups = "drop") |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  select(-Unvaccinated, -Probability) |>
+  pivot_longer(Hazard:Vaccinated) |>
+  ungroup() |>
+  mutate(age = fct_inorder(paste0(age, " months")))
+p <- ggplot(lifetable_age, aes(time, value)) +
+  facet_grid2(name ~ age, scales = "free_y") +
+  geom_step() +
+  # geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(x = "Day (relative to scheduled due date)", y = "Proportion/hazard", colour = "SMS timing") +
+  scale_x_continuous(breaks = seq(-28, 28, 14)) +
+  scale_y_continuous(n.breaks = 8) +
+  theme(
+    text = element_text(size = 16),
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    legend.position = "bottom",
+    panel.spacing = unit(1.5, "lines")
+  )
+p
+```
+
+::: {.fragment}
+
+```{r}
+#| label: empirical-timing-table
+tdat <- dat_all |>
+  arrange(age) |>
+  group_by(age = fct_inorder(paste0(age, " month"))) |>
+  summarise(
+    "Scheduled" = n(),
+    "Vaccinated on time" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(vax_rec_ot, na.rm = TRUE), big.mark = ","),
+      mean(vax_rec_ot, na.rm = TRUE)
+    ),
+    "[-28, -14)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[-14, 0)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[0, 7)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[7, 28]" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    .groups = "drop"
+  )
+tab <- tdat |>
+  gt(rowname_col = "age") |>
+  tab_spanner(label = "Vaccination timing (days)", columns = 4:7) |>
+  cols_align("right") |>
+  fmt_integer(2) |>
+  tab_options(table.font.size = "22px") |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  ) |>
+  tab_style(
+    style = cell_fill(color = "yellow", alpha = 0.1),
+    location = cells_body(columns = 3)
+  ) |>
+  tab_font() |>
+  as_raw_html()
+tab
+```
+
+:::
+
+# Analysis Results
+
+## First... why did we drop the no message arm?
+
+> Analysis is restricted to the first 3 cohorts (those parent's who were randomised before the control arm had been dropped) and their index vaccinations
+
+# Limitations
+
+- model choice as part of RAR
+  - insufficient information on interaction terms
+  - prior preference for zero interaction
+  - prior preference for small difference between framings/timings
