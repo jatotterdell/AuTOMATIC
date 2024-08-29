@@ -8,6 +8,7 @@ format:
     controls: true
     height: 1080
     width: 1920
+    fig-dpi: 144
 ---
 
 ```{r}
@@ -21,10 +22,17 @@ library(forcats)
 # Figures
 library(ggplot2)
 library(ggh4x)
+library(ggtext)
+library(ggdist)
+library(ggthemes)
 library(patchwork)
 
 # Tables
 library(gt)
+
+# Models
+library(cmdstanr)
+library(posterior)
 
 # Misc
 library(qs)
@@ -34,7 +42,10 @@ font_add_google("news cycle", "News Cycle")
 
 theme_set(
   theme_minimal(base_size = 12, base_family = "news cycle") +
-    theme(panel.grid.minor = element_blank())
+    theme(
+      panel.grid.minor = element_blank(),
+      ggh4x.axis.nestline.y = element_line()
+    )
 )
 
 tab_font <- \(x) opt_table_font(x, font = list(google_font(name = "News Cycle")))
@@ -45,12 +56,16 @@ source(file.path("R", "middleware", "functions.R"))
 source(file.path("R", "middleware", "trial_params.R"))
 source(file.path("R", "analyses", "primary", "shared.R"))
 
+out_mods <- file.path("out", "primary", "models")
+out_mods_sec <- file.path("out", "time-to-event", "models")
+
 prnt_int <- \(x) format(x, big.mark = ",")
 ```
 
 ```{r}
 #| label: data
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat_all <- dat_all |>
   mutate(
@@ -58,28 +73,6 @@ dat_all <- dat_all |>
   )
 
 dat_rnd <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-dates.qs"))
-dat_rnd_lst <- dplyr::tibble(
-  rand_list_id = 1:17,
-  rand_list_start = as.Date(c(
-    "2021-01-14",
-    "2021-08-18",
-    "2021-10-09",
-    "2021-12-18",
-    "2022-02-10",
-    "2022-03-29",
-    "2022-05-19",
-    "2022-06-28",
-    "2022-08-10",
-    "2022-09-22",
-    "2022-11-25",
-    "2023-01-08",
-    "2023-02-24",
-    "2023-04-21",
-    "2023-06-24",
-    "2023-08-23",
-    "2023-11-04"
-  ))
-)
 
 dat_rnd <- dat_all |>
   select(parent_id) |>
@@ -285,7 +278,7 @@ pdat |>
   scale_y_continuous(breaks = c(0, 0.1, 0.2)) +
   labs(y = "Proportion of new parents allocated to message") +
   theme(
-    text = element_text(size = 9), 
+    text = element_text(size = 9),
     strip.text = ggtext::element_markdown(),
     ggh4x.axis.nestline.y = element_line()
   )
@@ -301,9 +294,8 @@ pdat |>
 #|    Vertical lines indicate target proportions under equal allocation without control (1/12).
 #|    Highlighted panels indicate clinics where no-one was assigned to control arm.
 pdat <- dat_all |>
-  count(rand, clinic_id) |>
-  mutate(p = n / sum(n), .by = clinic_id) |>
-  left_join(arm_labels, join_by(rand == randomisation_outcome))
+  count(rand, tim_fac, frm_fac, clinic_id) |>
+  mutate(p = n / sum(n), .by = clinic_id)
 
 pdat |>
   ggplot(aes(interaction(frm_fac, tim_fac), p)) +
@@ -449,11 +441,420 @@ tab
 
 :::
 
+::: {.notes}
+We could extend time beyond 28 days after vaccination, and if we do so, *vaccinations* do continue to increase, but none of these satisfy our "on-time" criteria.
+
+Additionally, if we were to analyse occurences beyond 28 days, I feel we would need to consider time-varying effects: a message reminder on day 0 probably affects the hazard for a few weeks, but I wouldn't expect it to still be affecting the hazard on day 100, or day 120, etc. Simpler to restrict to the timing we consider relevant.
+:::
+
 # Analysis Results
 
 ## First... why did we drop the no message arm?
 
-> Analysis is restricted to the first 3 cohorts (those parent's who were randomised before the control arm had been dropped) and their index vaccinations
+::: {style="font-size: 75%;"}
+
+> Primary outcome (on-time vaccination) restricted to the first 3 cohorts (those parent's who were randomised before the control arm had been dropped) and their index vaccinations
+
+- at least one message option was (probably) better than no message
+- on average, sending *a* message was (probably) better than not sending one
+
+:::
+
+```{r}
+#| label: cc-analysis-prep
+fit0 <- readRDS(file.path(out_mods, "primary-model-index-cc.rds"))
+dat0 <- readRDS(file.path(out_mods, "primary-model-index-cc-data.rds"))
+drw0 <- as_draws_rvars(fit0$draws("beta_trt"))
+rm(fit0)
+
+fit1 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens3.rds"))
+dat1 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens3-data.rds"))
+drw1 <- as_draws_rvars(fit1$draws("beta_trt"))
+rm(fit1)
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
+dat2 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens2-data.rds"))
+drw2 <- as_draws_rvars(fit2$draws("beta_trt"))
+rm(fit2)
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
+dat3 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens4-data.rds"))
+drw3 <- as_draws_rvars(fit3$draws("beta_trt"))
+rm(fit3)
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-index-cc-diffuse.rds"))
+dat4 <- readRDS(file.path(out_mods, "primary-model-index-cc-diffuse-data.rds"))
+drw4 <- as_draws_rvars(fit4$draws("beta_trt"))
+rm(fit4)
+
+drw0$eta <- with(drw0, drop(dat0$Xdes %**% beta_trt))
+drw0$lor <- with(drw0, drop(eta[-1] - eta[1]))
+drw1$eta <- with(drw1, drop(dat1$Xdes %**% beta_trt))
+drw1$lor <- with(drw1, drop(eta[-1] - eta[1]))
+drw2$eta <- with(drw2, drop(dat2$Xdes %**% beta_trt))
+drw2$lor <- with(drw2, drop(eta[-1] - eta[1]))
+drw3$eta <- with(drw3, drop(dat3$Xdes %**% beta_trt))
+drw3$lor <- with(drw3, drop(eta[-1] - eta[1]))
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  mutate(
+    or_0 = drw0$lor,
+    or_1 = drw1$lor,
+    or_2 = drw2$lor,
+    or_3 = drw3$lor
+  ) |>
+  pivot_longer(or_0:or_3, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(model, c("2", "3", "1", "0"), 
+    labels = c("Shared effect", "Shared framing", "No interaction", "Full"))
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab <- pdat |>
+  filter(model == "Full") |>
+  transmute(
+    tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  gt(groupname_col = "tim_fac", rowname_col = "frm_fac") |>
+  fmt_number(c(med, lo, hi), decimals = 2) |>
+  fmt_number(pr, decimals = 3) |>
+  cols_merge(c(med, lo, hi), pattern = "{1} ({2}, {3})") |>
+  cols_label(med = "Median (95% ETI)") |>
+  cols_label(pr = "Pr(OR > 1)") |>
+  tab_font() |>
+  as_raw_html()
+
+tab_sub <- pdat |>
+  filter(model == "Shared effect") |>
+  filter(row_number() == 1) |>
+  transmute(
+    model, tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile(or, 0.025),
+    hi = quantile(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab <- pdat |>
+  filter(model %in% c("Full", "No interaction", "Shared framing")) |>
+  filter(!(model == "Shared framing" & frm_fac != "Neutral")) |>
+  transmute(
+    model, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(`med_Shared effect`) |>
+  gt(groupname_col = "tim_fac") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 3) |>
+  sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+  cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(frm_fac = "") |>
+  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_align(2, align = "right") |>
+  tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+  tab_spanner(ends_with("interaction"), label = "No interaction") |>
+  tab_spanner(ends_with("framing"), label = "Shared timing effect") |>
+  tab_spanner(ends_with("effect"), label = "Shared effect") |>
+  tab_font() |>
+  tab_options(table.font.size = "18px") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_fill(color = "yellow", alpha = 0.1),
+    location = list(
+      cells_body(columns = 3:6, rows = 13),
+      cells_body(columns = 7:10, rows = 11:13),
+      cells_body(columns = 11:14, rows = 10),
+      cells_body(columns = 15:18, rows = 1)
+    )
+  ) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  as_raw_html()
+```
+
+:::: {.columns}
+
+::: {.column width="70%" .fragment}
+
+```{r}
+#| label: cc-analysis-table
+tab
+```
+
+:::
+
+::: {.column width="30%" .fragment .r-stretch}
+
+```{r}
+#| label: cc-analysis-figure
+#| fig-align: center
+#| fig-width: 7
+#| fig-height: 9
+fig
+```
+
+:::
+
+::::
+
+## Sample data {.nostretch}
+
+:::: {.columns}
+
+::: {.column width="50%"}
+
+::: {style="font-size: 75%;"}
+
+- any message vs no message
+:::
+
+```{r}
+tdat <- dat_all |>
+  filter(vax_index, cc_vax == 1) |>
+  arrange(age) |>
+  group_by(age = fct_inorder(paste0(age, " month vaccinations")), "Group" = sms_fac) |>
+  summarise(
+    "Scheduled" = n(),
+    "Vaccinated on time" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(vax_rec_ot, na.rm = TRUE), big.mark = ","),
+      mean(vax_rec_ot, na.rm = TRUE)
+    ),
+    "[-14, 0)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[0, 7)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[7, 28]" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    .groups = "drop"
+  )
+tab <- tdat |>
+  gt(groupname_col = "age") |>
+  tab_spanner(label = "Vaccination timing (days)", columns = 4:7) |>
+  cols_align("right") |>
+  fmt_integer(2) |>
+  tab_options(table.font.size = "18px") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  ) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_font() |>
+  as_raw_html()
+tab
+```
+
+:::
+
+::: {.column width="50%"}
+
+::: {style="font-size: 75%;"}
+
+- primary assumes groups are distinct from the outset
+
+:::
+
+```{r}
+tdat <- dat_all |>
+  filter(vax_index, cc_vax == 1, tim_fac %in% c("None", "7 days")) |>
+  arrange(age) |>
+  group_by(age = fct_inorder(paste0(age, " month vaccinations")), "Timing" = tim_fac) |>
+  summarise(
+    "Scheduled" = n(),
+    "Vaccinated on time" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(vax_rec_ot, na.rm = TRUE), big.mark = ","),
+      mean(vax_rec_ot, na.rm = TRUE)
+    ),
+    "[-14, 0)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[0, 7)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[7, 28]" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    .groups = "drop"
+  )
+tab <- tdat |>
+  gt(groupname_col = "age") |>
+  tab_spanner(label = "Vaccination timing (days)", columns = 4:7) |>
+  cols_align("right") |>
+  fmt_integer(2) |>
+  tab_options(table.font.size = "18px") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  ) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = cell_fill(color = "yellow", alpha = 0.1),
+    location = cells_body(columns = 6, rows = 5:8)
+  ) |>
+  tab_font() |>
+  as_raw_html()
+tab
+```
+
+:::
+
+::::
+
+## Time-varying intervention
+
+> Secondary outcome (day of vaccination) restricted to the first 3 cohorts (those parent's who were randomised before the control arm had been dropped) and their index vaccinations
+
+```{r}
+#| eval: false
+fit0 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-cc-no-epoch-shared.rds"))
+dat0 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-data.rds"))
+drw0 <- as_draws_rvars(fit0$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic")))
+sdrw0 <- resample_draws(drw0, ndraws = 200)
+rm(fit0)
+
+fit1 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-cc-no-epoch.rds"))
+dat1 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-cc-no-epoch-data.rds"))
+drw1 <- as_draws_rvars(fit1$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic")))
+rm(fit1)
+
+fit2 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-no-epoch-no-interaction.rds"))
+dat2 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-no-epoch-no-interaction-data.rds"))
+drw2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic")))
+rm(fit2)
+
+fit3 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-framing.rds"))
+dat3 <- readRDS(file.path(out_mods_sec, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-framing-data.rds"))
+drw3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic")))
+rm(fit3)
+
+dim(drw0$beta_age) <- dim(drw1$beta_age) <- dim(drw2$beta_age) <- dim(drw3$beta_age) <- c(2, 6)
+dim(drw0$beta_time) <- dim(drw1$beta_time) <- dim(drw2$beta_age) <- dim(drw3$beta_time) <- c(6, 6)
+
+predict_vax <- function(basehaz, trt_active, b_trt) {
+  basehaz + trt_active * b_trt
+}
+
+calculate_vax <- function(lhaz, keep = NULL) {
+  haz <- rvar_apply(base_lhaz, 2, rfun(plogis))
+  vax <- 1 - rvar_apply(1 - haz, 1, rfun(cumprod))
+  tibble(
+    time = rep(keep - 15, times = 6),
+    age = rep(c(2, 4, 6, 12, 18, 48), each = length(keep)),
+    vax = c(t(vax[, keep]))
+  )
+}
+
+# Setup hazard
+keep_days <- seq(1, 43, 7)[-1]
+base_lhaz <- dat0$Wdes %**% drw0$beta_age + dat0$Zdes %**% drw0$beta_time
+haz <- rvar_apply(base_lhaz, 2, rfun(plogis))
+vax <- 1 - rvar_apply(1 - haz, 1, rfun(cumprod))
+
+pdat0 <- tibble(
+  time = rep(keep_days - 15, times = 6),
+  age = rep(c(2, 4, 6, 12, 18, 48), each = length(keep_days)),
+  vax = c(t(vax[, keep_days]))
+)
+
+loghaz <- base_lhaz + drw0$beta_trt
+haz <- rvar_apply(loghaz, 2, rfun(plogis))
+vax <- 1 - rvar_apply(1 - haz, 1, rfun(cumprod))
+
+pdat1 <- tibble(
+  time = rep(keep_days - 15, times = 6),
+  age = rep(c(2, 4, 6, 12, 18, 48), each = length(keep_days)),
+  vax = c(t(vax[, keep_days]))
+)
+
+loghaz <- base_lhaz
+loghaz[15:43, ] <- loghaz[15:43, ] + drw0$beta_trt
+haz <- rvar_apply(loghaz, 2, rfun(plogis))
+vax <- 1 - rvar_apply(1 - haz, 1, rfun(cumprod))
+
+pdat2 <- tibble(
+  time = rep(keep_days - 15, times = 6),
+  age = rep(c(2, 4, 6, 12, 18, 48), each = length(keep_days)),
+  vax = c(t(vax[, keep_days]))
+)
+
+loghaz <- base_lhaz
+loghaz[21:43, ] <- loghaz[21:43, ] + drw0$beta_trt
+haz <- rvar_apply(loghaz, 2, rfun(plogis))
+vax <- 1 - rvar_apply(1 - haz, 1, rfun(cumprod))
+
+pdat3 <- tibble(
+  time = rep(keep_days - 15, times = 6),
+  age = rep(c(2, 4, 6, 12, 18, 48), each = length(keep_days)),
+  vax = c(t(vax[, keep_days]))
+)
+
+pdat <- bind_rows(
+  mutate(pdat0, group = "No message"),
+  mutate(pdat1, group = "Day -14"),
+  mutate(pdat2, group = "Day 0"),
+  mutate(pdat3, group = "Day 7")
+) |>
+  mutate(group = fct_inorder(group))
+
+ggplot(pdat, aes(time, ydist = vax)) +
+  facet_wrap( ~ age) +
+  stat_pointinterval(aes(colour = group), position = position_dodge(width = 3)) +
+  scale_x_continuous(breaks = seq(-14, 28, by = 7)) +
+  scale_color_colorblind()
+```
+
+## All index vaccinations
+
+## Age-varying message effects
 
 # Limitations
 
