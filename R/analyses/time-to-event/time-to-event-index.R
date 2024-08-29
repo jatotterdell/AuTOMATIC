@@ -159,6 +159,50 @@ dat_index_cc_tte <- dat_index_cc |>
   group_by(arm, arm_active, age, control, framing, timing, clinic, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
 
+dat_index_cc_tte_any <- dat_index_cc |>
+  select(id, arm, control, framing, timing, agegrp, clinic, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(filter(tte_seq_id_index, time >= -14), by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm_active, age, control, clinic, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
+dat_index_cc_tte_noframing <- dat_index_cc |>
+  select(id, arm, control, framing, timing, agegrp, clinic, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(filter(tte_seq_id_index, time >= -14), by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm_active, age, control, timing, clinic, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
 
 clinic_label <- dat_all |>
   select(clinic, clinic_id) |>
@@ -304,6 +348,7 @@ make_model_data <- function(dat_tte, tt_seq, k, tt = 1) {
 
   # Arm-specific term
   Xdes <- rbind(0, diag(1, 12))
+  Xdes <- get_design()$X[, -1]
   XtvtrtL <- lapply(
     1:13,
     function(i) {
@@ -415,6 +460,143 @@ make_model_timing_shared_data <- function(dat_tte, tt_seq, k, tt = 1) {
   ))
 }
 
+make_model_all_shared_data <- function(dat_tte, tt_seq, k, tt = 1) {
+  timings <- c(1, 1, 2, 3)
+
+  # Smooth term, low-rank thin-plate spline
+  sm <- smoothCon(s(t, k = k),
+    data = data.frame(t = tt_seq),
+    absorb.cons = TRUE,
+    diagonal.penalty = TRUE,
+    scale.penalty = FALSE,
+    modCon = 3
+  )[[1]]
+  ss <- smooth2random(sm, "", type = 2)
+  s <- ss$rand$Xr
+  x <- ss$Xf
+
+  # Age-specific intercept + linear term
+  Wage <- diag(1, 6)
+  Wdes <- cbind(1, x)
+  WdesL <- lapply(
+    1:6,
+    function(i) {
+      kronecker(Wage[i, , drop = FALSE], Wdes)
+    }
+  )
+  W <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    WdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+  # Age-specific penalised terms
+  ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], s))
+  Z <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    ZdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  # Arm-specific term
+  Xdes <- rbind(0, 1)
+  X <- cbind(dat_tte$arm_active)
+
+  return(list(
+    N = nrow(X),
+    ncX = ncol(X),
+    ncW = ncol(W),
+    ncZ = ncol(Z),
+    nsW = 6,
+    S = ncol(s),
+    N_clinics = max(dat_tte$clinic),
+    y = dat_tte$y,
+    n = dat_tte$n,
+    age = dat_tte$age,
+    X = X,
+    W = W,
+    Z = Z,
+    Xdes = Xdes,
+    Wdes = Wdes,
+    Zdes = s,
+    clinic = dat_tte$clinic,
+    s = s,
+    sd_trt = 2.5,
+    sd_age = 2.5,
+    sd_clinic = 1,
+    sd_time = 1
+  ))
+}
+
+make_model_no_interaction_data <- function(dat_tte, tt_seq, k, tt = 1) {
+  timings <- get_intervention_map()$timing
+  timings[1] <- 1
+
+  # Smooth term, low-rank thin-plate spline
+  sm <- smoothCon(s(t, k = k),
+    data = data.frame(t = tt_seq),
+    absorb.cons = TRUE,
+    diagonal.penalty = TRUE,
+    scale.penalty = FALSE,
+    modCon = 3
+  )[[1]]
+  ss <- smooth2random(sm, "", type = 2)
+  s <- ss$rand$Xr
+  x <- ss$Xf
+
+  # Age-specific intercept + linear term
+  Wage <- diag(1, 6)
+  Wdes <- cbind(1, x)
+  WdesL <- lapply(
+    1:6,
+    function(i) {
+      kronecker(Wage[i, , drop = FALSE], Wdes)
+    }
+  )
+  W <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    WdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+  # Age-specific penalised terms
+  ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], s))
+  Z <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    ZdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  # Arm-specific term
+  Xdes <- get_design()$Xfull[, 3:8]
+  Xdes[, 4:6] <- get_design()$X[, 5:7]
+  XtvtrtL <- lapply(
+    1:13,
+    function(i) {
+      cbind(
+        kronecker(tt_seq >= tte_int[timings[i]], Xdes[i, , drop = FALSE])
+      )
+    }
+  )
+  X <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    XtvtrtL[[dat_tte$arm[i] + 1]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  return(list(
+    N = nrow(X),
+    ncX = ncol(X),
+    ncW = ncol(W),
+    ncZ = ncol(Z),
+    nsW = 6,
+    S = ncol(s),
+    N_clinics = max(dat_tte$clinic),
+    y = dat_tte$y,
+    n = dat_tte$n,
+    age = dat_tte$age,
+    X = X,
+    W = W,
+    Z = Z,
+    Xdes = Xdes,
+    Wdes = Wdes,
+    Zdes = s,
+    clinic = dat_tte$clinic,
+    s = s,
+    sd_trt = c(rep(2.5, 3), rep(1, 3)),
+    sd_age = 2.5,
+    sd_clinic = 1,
+    sd_time = 1
+  ))
+}
 
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
 stanmod2 <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age2.stan"))
@@ -488,7 +670,67 @@ fit <- stanmod$sample(
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-varying-shared-framing.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-varying-shared-framing-data.rds"))
 
+
 # Contemporaneous with control ----
+
+# Any SMS
+dd_shared_noepoch <- make_model_all_shared_data(dat_index_cc_tte_any, tte_seq, 8, 15)
+fit <- stanmod_noepoch$sample(
+  data = dd_shared_noepoch,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.98,
+  refresh = 10
+)
+fit$save_object(
+  file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared.rds")
+)
+saveRDS(
+  dd_shared_noepoch,
+  file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-data.rds")
+)
+
+# Shared timing
+dd_shared_noepoch <- make_model_timing_shared_data(dat_index_cc_tte_noframing, tte_seq, 8, 15)
+dd_shared_noepoch$sd_trt <- rep(2.5, 3)
+dd_shared_noepoch$sd_time <- 1
+fit <- stanmod_noepoch$sample(
+  data = dd_shared_noepoch,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.96,
+  refresh = 10
+)
+fit$save_object(
+  file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-framing.rds")
+)
+saveRDS(
+  dd_shared_noepoch,
+  file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-framing-data.rds")
+)
+
+# No interaction
+dd_noepoch <- make_model_no_interaction_data(dat_index_cc_tte, tte_seq, 8, 15)
+fit <- stanmod_noepoch$sample(
+  data = dd_noepoch,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.95,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-no-interaction.rds"))
+saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-no-interaction-data.rds"))
+
+
 dd_noepoch <- make_model_data(dat_index_cc_tte, tte_seq, 8, 15)
 
 fit <- stanmod_noepoch$sample(
