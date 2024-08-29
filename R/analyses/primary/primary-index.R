@@ -44,15 +44,6 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 
 # Data ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
-
-arm_labels <- get_intervention_map() |>
-  mutate(
-    arm_fac = factor(arm),
-    sms_fac = factor(control, levels = c(1, 0), labels = c("No SMS", "SMS")),
-    tim_fac = factor(timing, labels = c("None", "-14 days", "0 days", "7 days")),
-    frm_fac = factor(framing, labels = c("None", "Neutral", "Positive", "Negative", "Social benefit"))
-  )
-
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat <- dat_all |>
@@ -236,59 +227,59 @@ ff <- gamm(
 )
 
 
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit$save_object(file.path(out_mods, "primary-model-index.rds"))
+# Primary model ----
+stanmod <- cmdstan_model(mod_path)
 
-  fit_cc <- stanmod$sample(
-    data = standat_log_cc,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc.rds"))
-}
+fit <- stanmod$sample(
+  data = standat_log,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.98
+)
+fit$save_object(file.path(out_mods, "primary-model-index.rds"))
+saveRDS(standat_log, file.path(out_mods, "primary-model-index-data.rds"))
+
+fit_cc <- stanmod$sample(
+  data = standat_log_cc,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc.rds"))
+saveRDS(standat_log_cc, file.path(out_mods, "primary-model-index-cc-data.rds"))
 
 # Intervention only model ----
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log_sens2,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-index-sens2.rds"))
+fit <- stanmod$sample(
+  data = standat_log_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-sens2.rds"))
+saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-index-sens2-data.rds"))
 
-  fit_cc <- stanmod$sample(
-    data = standat_log_cc_sens2,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
-}
+fit_cc <- stanmod$sample(
+  data = standat_log_cc_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
+saveRDS(standat_log_cc_sens2, file.path(out_mods, "primary-model-index-cc-sens2-data.rds"))
 
 # No interaction model ----
-stanmod <- cmdstan_model(mod_path)
 fit <- stanmod$sample(
   data = standat_log_sens3,
   seed = 71245,
@@ -300,32 +291,60 @@ fit <- stanmod$sample(
   refresh = 25
 )
 fit$save_object(file.path(out_mods, "primary-model-index-sens3.rds"))
+saveRDS(standat_log_sens3, file.path(out_mods, "primary-model-index-sens3-data.rds"))
+
+fit_cc <- stanmod$sample(
+  data = standat_log_cc_sens3,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97,
+  refresh = 25
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens3.rds"))
+saveRDS(standat_log_cc_sens3, file.path(out_mods, "primary-model-index-cc-sens3-data.rds"))
 
 # Timing only model ----
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log_sens4,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-index-sens4.rds"))
+fit <- stanmod$sample(
+  data = standat_log_sens4,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-sens4.rds"))
+saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-index-sens4-data.rds"))
 
-  fit_cc <- stanmod$sample(
-    data = standat_log_cc_sens4,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
-}
+fit_cc <- stanmod$sample(
+  data = standat_log_cc_sens4,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
+saveRDS(standat_log_cc_sens4, file.path(out_mods, "primary-model-index-cc-sens4-data.rds"))
+
+# Diffuse
+standat_log_cc$sd_trt <- c(4, 4, rep(2, 11))
+fit_cc <- stanmod$sample(
+  data = standat_log_cc,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-diffuse.rds"))
+saveRDS(standat_log_cc, file.path(out_mods, "primary-model-index-cc-diffuse-data.rds"))
+
 
 # Age-varying treatment effect ----
 if (refit_model) {
@@ -353,6 +372,22 @@ if (refit_model) {
   )
   fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-age.rds"))
 }
+
+
+# Age-varying no-interaction ----
+age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+stanmod <- cmdstan_model(age_mod_pth)
+fit <- stanmod$sample(
+  data = standat_log_sens3,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-age-sens3.rds"))
+
 
 # Age-varying shared treatment effect ----
 if (refit_model) {

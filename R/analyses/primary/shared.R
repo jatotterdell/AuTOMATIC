@@ -14,6 +14,29 @@ arm_labels <- get_intervention_map() |>
     frm_fac = factor(framing, labels = c("None", "Neutral", "Positive", "Negative", "Social benefit"))
   )
 
+dat_rnd_lst <- dplyr::tibble(
+  rand_list_id = 1:17,
+  rand_list_start = as.Date(c(
+    "2021-01-14",
+    "2021-08-18",
+    "2021-10-09",
+    "2021-12-18",
+    "2022-02-10",
+    "2022-03-29",
+    "2022-05-19",
+    "2022-06-28",
+    "2022-08-10",
+    "2022-09-22",
+    "2022-11-25",
+    "2023-01-08",
+    "2023-02-24",
+    "2023-04-21",
+    "2023-06-24",
+    "2023-08-23",
+    "2023-11-04"
+  ))
+)
+
 # Descriptive ---
 plot_enrolments_total <- function(dat) {
   e_dat <- dat |>
