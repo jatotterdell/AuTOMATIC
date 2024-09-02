@@ -347,31 +347,19 @@ saveRDS(standat_log_cc, file.path(out_mods, "primary-model-index-cc-diffuse-data
 
 
 # Age-varying treatment effect ----
-if (refit_model) {
-  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
-  stanmod <- cmdstan_model(age_mod_pth)
-  fit <- stanmod$sample(
-    data = standat_log,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-index-age.rds"))
-
-  fit_cc <- stanmod$sample(
-    data = standat_log_cc,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.98
-  )
-  fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-age.rds"))
-}
+age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+stanmod <- cmdstan_model(age_mod_pth)
+fit <- stanmod$sample(
+  data = standat_log,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-age.rds"))
+saveRDS(standat_log, file.path(out_mods, "primary-model-index-age-data.rds"))
 
 
 # Age-varying no-interaction ----
@@ -387,36 +375,36 @@ fit <- stanmod$sample(
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-index-age-sens3.rds"))
+saveRDS(standat_log_sens3, file.path(out_mods, "primary-model-index-age-sens3-data.rds"))
 
 
 # Age-varying shared treatment effect ----
-if (refit_model) {
-  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
-  stanmod <- cmdstan_model(age_mod_pth)
-  fit <- stanmod$sample(
-    data = standat_log_sens2,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-index-age-sens2.rds"))
-}
+age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+stanmod <- cmdstan_model(age_mod_pth)
+fit <- stanmod$sample(
+  data = standat_log_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-age-sens2.rds"))
+saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-index-age-sens2-data.rds"))
+
 
 # Age-varying timing-shared treatment effect ----
-if (refit_model) {
-  age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
-  stanmod <- cmdstan_model(age_mod_pth)
-  fit <- stanmod$sample(
-    data = standat_log_sens4,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 2500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-index-age-sens4.rds"))
-}
+age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+stanmod <- cmdstan_model(age_mod_pth)
+fit <- stanmod$sample(
+  data = standat_log_sens4,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-age-sens4.rds"))
+saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-index-age-sens4-data.rds"))

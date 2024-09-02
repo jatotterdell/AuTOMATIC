@@ -63,7 +63,8 @@ dat_index <- dat_all |>
 
 dat_index_cc <- dat_all_cc |>
   filter(vax_index) |>
-  filter(epoch != 1)
+  filter(row_number() == 1, .by = parent_id) |>
+  filter(year(date_vax_due) < 2023)
 
 tte_seq <- seq(-14, 28, 1)
 tte_limit <- 28
@@ -92,6 +93,52 @@ dat_index_tte <- dat_index |>
   ) |>
   group_by(arm, arm_active, age, control, framing, timing, clinic, epoch, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
+
+dat_index_tte_any <- dat_index |>
+  select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(filter(tte_seq_id_index, time >= -14), by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm_active, age, clinic, epoch, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
+dat_index_tte_noframing <- dat_index |>
+  select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(filter(tte_seq_id_index, time >= -14), by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(arm_active, age, control, timing, clinic, epoch, time) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
+
 
 dat_index_tte_noepoch <- dat_index |>
   select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
@@ -586,7 +633,7 @@ make_model_no_interaction_data <- function(dat_tte, tt_seq, k, tt = 1) {
     X = X,
     W = W,
     Z = Z,
-    Xdes = Xdes,
+    Xdes = XtvtrtL,
     Wdes = Wdes,
     Zdes = s,
     clinic = dat_tte$clinic,
@@ -599,7 +646,7 @@ make_model_no_interaction_data <- function(dat_tte, tt_seq, k, tt = 1) {
 }
 
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
-stanmod2 <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age2.stan"))
+stanmod2 <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-prior-2.stan"))
 stanmod_noepoch <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-no-epoch.stan"))
 
 dd_noepoch <- make_model_data(dat_index_tte_noepoch, tte_seq, 8, 15)
@@ -618,6 +665,8 @@ fit <- stanmod_noepoch$sample(
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch.rds"))
 saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-data.rds"))
 
+# Main secondary analysis
+
 dd <- make_model_data(dat_index_tte, tte_seq, 8, 15)
 dd$epoch <- dat_index_tte$epoch
 dd$N_epochs <- 10
@@ -635,6 +684,71 @@ fit <- stanmod$sample(
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"))
 saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-data.rds"))
+
+# Any SMS
+dd_shared <- make_model_all_shared_data(dat_index_tte_any, tte_seq, 8, 15)
+dd_shared$epoch <- dat_index_tte_any$epoch
+dd_shared$N_epochs <- max(dd_shared$epoch)
+dd_shared$sd_epoch <- 1
+fit <- stanmod$sample(
+  data = dd_shared,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.95,
+  refresh = 10
+)
+fit$save_object(
+  file.path(out_mods, "secondary-tte-model-age-specific-index-shared.rds")
+)
+saveRDS(
+  dd_shared,
+  file.path(out_mods, "secondary-tte-model-age-specific-index-shared-data.rds")
+)
+
+# Shared timing
+dd_shared <- make_model_timing_shared_data(dat_index_tte_noframing, tte_seq, 8, 15)
+dd_shared$sd_trt <- rep(2.5, 3)
+dd_shared$epoch <- dat_index_tte_noframing$epoch
+dd_shared$N_epochs <- max(dd_shared$epoch)
+dd_shared$sd_epoch <- 1
+fit <- stanmod$sample(
+  data = dd_shared,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.96,
+  refresh = 10
+)
+fit$save_object(
+  file.path(out_mods, "secondary-tte-model-age-specific-index-shared-framing.rds")
+)
+saveRDS(
+  dd_shared,
+  file.path(out_mods, "secondary-tte-model-age-specific-index-shared-framing-data.rds")
+)
+
+# No interaction
+dd <- make_model_no_interaction_data(dat_index_tte, tte_seq, 8, 15)
+dd$epoch <- dat_index_tte$epoch
+dd$N_epochs <- 10
+dd$sd_epoch <- 1
+fit <- stanmod$sample(
+  data = dd,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.95,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-interaction.rds"))
+saveRDS(dd, file.path(out_mods, "secondary-tte-model-age-specific-index-no-interaction-data.rds"))
 
 
 # Age-specific effect ----
@@ -727,12 +841,12 @@ fit <- stanmod_noepoch$sample(
   adapt_delta = 0.95,
   refresh = 10
 )
-fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-no-interaction.rds"))
-saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-no-epoch-no-interaction-data.rds"))
+fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-no-interaction.rds"))
+saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-no-interaction-data.rds"))
 
 
+# Full model
 dd_noepoch <- make_model_data(dat_index_cc_tte, tte_seq, 8, 15)
-
 fit <- stanmod_noepoch$sample(
   data = dd_noepoch,
   seed = 98157,

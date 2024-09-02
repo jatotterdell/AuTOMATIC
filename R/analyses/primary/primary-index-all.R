@@ -115,96 +115,122 @@ epoch_label <- dat |>
 
 
 # Models ----
-
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 500,
-    adapt_delta = 0.97,
-    refresh = 10
-  )
-  fit$save_object(file.path(out_mods, "primary-model-all-index.rds"))
-}
+# ------------------
+stanmod <- cmdstan_model(mod_path)
+fit <- stanmod$sample(
+  data = standat_log,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index.rds"))
+saveRDS(standat_log, file.path(out_mods, "primary-model-all-index-data.rds"))
 
 # Intervention only model
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log_sens2,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 500,
-    adapt_delta = 0.97,
-    refresh = 10
-  )
-  fit$save_object(file.path(out_mods, "primary-model-all-index-sens2.rds"))
-}
+stanmod <- cmdstan_model(mod_path)
+fit <- stanmod$sample(
+  data = standat_log_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-sens2.rds"))
+saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-all-index-sens2-data.rds"))
+
+
+# No interaction model
+stanmod <- cmdstan_model(mod_path)
+fit <- stanmod$sample(
+  data = standat_log_sens3,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-sens3.rds"))
+saveRDS(standat_log_sens3, file.path(out_mods, "primary-model-all-index-sens3-data.rds"))
+
 
 # Timing only model ----
-if (refit_model) {
-  stanmod <- cmdstan_model(mod_path)
-  fit <- stanmod$sample(
-    data = standat_log_sens4,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-all-index-sens4.rds"))
-}
+stanmod <- cmdstan_model(mod_path)
+fit <- stanmod$sample(
+  data = standat_log_sens4,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-sens4.rds"))
+saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-all-index-sens4-data.rds"))
+
+
 
 # Age-specific ----
-if (refit_model) {
-  stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_parent_age_model.stan"))
-  fit <- stanmod$sample(
-    data = standat_log,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 500,
-    adapt_delta = 0.97,
-    refresh = 10
-  )
-  fit$save_object(file.path(out_mods, "primary-model-all-index-age.rds"))
-}
+# ------------------
+stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_parent_age_model.stan"))
+fit <- stanmod$sample(
+  data = standat_log,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-age.rds"))
+saveRDS(standat_log, file.path(out_mods, "primary-model-all-index-age-data.rds"))
 
 # Intervention-only age-specific ----
-if (refit_model) {
-  stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_parent_age_model.stan"))
-  fit <- stanmod$sample(
-    data = standat_log_sens2,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 500,
-    adapt_delta = 0.97,
-    refresh = 10
-  )
-  fit$save_object(file.path(out_mods, "primary-model-all-index-age-sens2.rds"))
-}
+fit <- stanmod$sample(
+  data = standat_log_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-age-sens2.rds"))
+saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-all-index-age-sens2-data.rds"))
+
+# No interaction model
+fit <- stanmod$sample(
+  data = standat_log_sens3,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-age-sens3.rds"))
+saveRDS(standat_log_sens3, file.path(out_mods, "primary-model-all-index-age-sens3-data.rds"))
 
 # Timing only age-specific model ----
-if (refit_model) {
-  stanmod <- cmdstan_model(file.path("stan", "primary", "automatic_lr_parent_age_model.stan"))
-  fit <- stanmod$sample(
-    data = standat_log_sens4,
-    seed = 71245,
-    chains = 8,
-    parallel_chains = 8,
-    iter_warmup = 500,
-    iter_sampling = 500,
-    adapt_delta = 0.97
-  )
-  fit$save_object(file.path(out_mods, "primary-model-all-index-age-sens4.rds"))
-}
+fit <- stanmod$sample(
+  data = standat_log_sens4,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-age-sens4.rds"))
+saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-all-index-age-sens4-data.rds"))
