@@ -334,6 +334,8 @@ dd$sd_epoch <- 1
 
 # Timing only age-specific model ----
 dd <- make_model_timing_only_data(dat_all_tte, tte_seq, 8)
+dd$N_epochs <- max(dd$epoch)
+dd$sd_epoch <- 1
 dir.create(file.path(out_mods, "tte-index-all-varying-timing-only"), showWarnings = FALSE)
 fit <- stanmod$sample(
   data = dd,
