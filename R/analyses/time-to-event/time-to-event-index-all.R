@@ -199,23 +199,24 @@ dd$sd_epoch <- 1
 # saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-all-no-epoch-data.rds"))
 
 # # Primary ----
-stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent.stan"))
-dir.create(file.path(out_mods, "tte-index-all"), showWarnings = FALSE)
-fit <- stanmod$sample(
-  data = dd,
-  output_dir = file.path(out_mods, "tte-index-all"),
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 500,
-  adapt_delta = 0.95,
-  refresh = 1
-)
-fit$save_output_files(file.path(out_mods, "tte-index-all"))
-fit$save_metric_files(file.path(out_mods, "tte-index-all"))
-fit$save_data_file(file.path(out_mods, "tte-index-all"))
-fit$save_config_files(file.path(out_mods, "tte-index-all"))
+# stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent.stan"))
+# dir.create(file.path(out_mods, "tte-index-all"), showWarnings = FALSE)
+# fit <- stanmod$sample(
+#   data = dd,
+#   output_dir = file.path(out_mods, "tte-index-all"),
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 500,
+#   adapt_delta = 0.95,
+#   refresh = 1
+# )
+saveRDS(dd, file.path(out_mods, "tte-index-all", "data.rds"))
+# fit$save_output_files(file.path(out_mods, "tte-index-all"))
+# fit$save_metric_files(file.path(out_mods, "tte-index-all"))
+# fit$save_data_file(file.path(out_mods, "tte-index-all"))
+# fit$save_config_files(file.path(out_mods, "tte-index-all"))
 
 
 # # Age-specific effect ----
