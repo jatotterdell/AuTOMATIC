@@ -9,6 +9,7 @@ project:
     - notebooks/methods/*.qmd
     - "!notebooks/methods/prior.qmd"
     - reports/*.qmd
+    - presentation/*.qmd
     - index.qmd
 
 website:

@@ -84,6 +84,7 @@ standat_log <- make_stan_data_logistic(dat_log)
 standat_log_sens2 <- make_stan_data_logistic_sens2(dat_log)
 standat_log_sens3 <- make_stan_data_logistic_sens3(dat_log)
 standat_log_sens4 <- make_stan_data_logistic_sens4(dat_log)
+standat_log_sens5 <- make_stan_data_logistic_sens5(dat_log)
 
 # dat_log_cc <- dat_cc |>
 #   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
@@ -97,6 +98,7 @@ standat_log_cc <- make_stan_data_logistic(dat_log_cc)
 standat_log_cc_sens2 <- make_stan_data_logistic_sens2(dat_log_cc)
 standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
 standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
+standat_log_cc_sens5 <- make_stan_data_logistic_sens5(dat_log_cc)
 
 # Primary Model ----
 
@@ -228,7 +230,9 @@ ff <- gamm(
 
 
 # Primary model ----
+age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
 stanmod <- cmdstan_model(mod_path)
+stanmod_age <- cmdstan_model(age_mod_pth)
 
 fit <- stanmod$sample(
   data = standat_log,
@@ -331,6 +335,32 @@ fit_cc <- stanmod$sample(
 fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
 saveRDS(standat_log_cc_sens4, file.path(out_mods, "primary-model-index-cc-sens4-data.rds"))
 
+# Framing only model ----
+fit <- stanmod$sample(
+  data = standat_log_sens5,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-sens5.rds"))
+saveRDS(standat_log_sens5, file.path(out_mods, "primary-model-index-sens5-data.rds"))
+
+fit_cc <- stanmod$sample(
+  data = standat_log_cc_sens5,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens5.rds"))
+saveRDS(standat_log_cc_sens5, file.path(out_mods, "primary-model-index-cc-sens5-data.rds"))
+
+
 # Diffuse
 standat_log_cc$sd_trt <- c(4, 4, rep(2, 11))
 fit_cc <- stanmod$sample(
@@ -347,9 +377,7 @@ saveRDS(standat_log_cc, file.path(out_mods, "primary-model-index-cc-diffuse-data
 
 
 # Age-varying treatment effect ----
-age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
-stanmod <- cmdstan_model(age_mod_pth)
-fit <- stanmod$sample(
+fit <- stanmod_age$sample(
   data = standat_log,
   seed = 71245,
   chains = 8,
@@ -363,9 +391,7 @@ saveRDS(standat_log, file.path(out_mods, "primary-model-index-age-data.rds"))
 
 
 # Age-varying no-interaction ----
-age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
-stanmod <- cmdstan_model(age_mod_pth)
-fit <- stanmod$sample(
+fit <- stanmod_age$sample(
   data = standat_log_sens3,
   seed = 71245,
   chains = 8,
@@ -379,9 +405,7 @@ saveRDS(standat_log_sens3, file.path(out_mods, "primary-model-index-age-sens3-da
 
 
 # Age-varying shared treatment effect ----
-age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
-stanmod <- cmdstan_model(age_mod_pth)
-fit <- stanmod$sample(
+fit <- stanmod_age$sample(
   data = standat_log_sens2,
   seed = 71245,
   chains = 8,
@@ -395,9 +419,7 @@ saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-index-age-sens2-da
 
 
 # Age-varying timing-shared treatment effect ----
-age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
-stanmod <- cmdstan_model(age_mod_pth)
-fit <- stanmod$sample(
+fit <- stanmod_age$sample(
   data = standat_log_sens4,
   seed = 71245,
   chains = 8,
@@ -408,3 +430,17 @@ fit <- stanmod$sample(
 )
 fit$save_object(file.path(out_mods, "primary-model-index-age-sens4.rds"))
 saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-index-age-sens4-data.rds"))
+
+
+# Age-varying framing-shared treatment effect ----
+fit <- stanmod_age$sample(
+  data = standat_log_sens5,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 2500,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-age-sens5.rds"))
+saveRDS(standat_log_sens5, file.path(out_mods, "primary-model-index-age-sens5-data.rds"))
