@@ -28,6 +28,7 @@ library(paletteer)
 library(ggdist)
 library(ggh4x)
 library(patchwork)
+library(ggthemes)
 
 # Tables
 library(gt)
@@ -1804,6 +1805,77 @@ tdat |>
   labs(x = "Posterior conditional odds ratio")
 ```
 
+## Reduced Model Results - Age-varying no interaction
+
+```{r}
+#| label: model-age-specific-sens3
+#| code-summary: Model fit
+# Model ----
+# Model is run in R/analyses/primary/primary-index.R
+fit <- readRDS(file.path(out_mods, "primary-model-index-age-sens3.rds"))
+
+# Draws ----
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+drws$eta <- standat_log_sens3$Xdes %**% t(drws$beta_trt)
+drws$lor <- drws$eta - drws$eta[1, ]
+drws$beta_trt_c <- get_design()$Q[, 1:7] %**% t(drws$beta_trt)
+drws$beta_me <- get_design()$Xmain %**% drws$beta_trt_c
+drws_sub <- resample_draws(drws, ndraws = 500)
+
+loo_agespec_sens3 <- fit$loo()
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-specific-sens3
+fit$diagnostic_summary()
+rm(fit)
+```
+
+:::
+
+```{r}
+#| label: tbl-posterior-odds-trt-all-age-sens3
+#| code-summary: Generate posterior summary table
+#| tbl-cap: |
+#|  Posterior summary of treatment odds ratio by SMS timing and framing.
+tdat <- arm_labels |>
+  select(tim_fac, frm_fac) |>
+  bind_cols(as_tibble(exp(drws$lor))) |>
+  pivot_longer(-(tim_fac:frm_fac), names_prefix = "V", names_to = "agegrp", values_to = "posterior") |>
+  mutate(agegrp = as.numeric(agegrp)) |>
+  left_join(age_label, by = "agegrp") |>
+  mutate(
+    mean = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile(posterior, probs = 0.025)[1, ],
+    hi = quantile(posterior, probs = 0.975)[1, ],
+    pr = Pr(posterior > 1)
+  )
+
+tab_trt <- tdat |>
+  select(-posterior, -agegrp) |>
+  gt(rowname_col = "tim_fac", groupname_col = "age_lab") |>
+  fmt_number(c(mean, sd, median, lo, hi, pr), decimals = 2) |>
+  fmt_number(pr, decimals = 3) |>
+  cols_align("right") |>
+  cols_align("left", columns = 1:2) |>
+  tab_stub_indent(everything(), indent = 2) |>
+  cols_merge_uncert(mean, sd) |>
+  cols_merge(c(median, lo, hi), pattern = "{1}, ({2}, {3})") |>
+  cols_label(
+    mean = "Mean ± Std.",
+    median = "Median (95% CrI)",
+    pr = "Pr(>1)"
+  ) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab_trt
+```
+
 ## Reduced Model Results - Age-varying shared timing
 
 ```{r}
@@ -1882,25 +1954,462 @@ tdat |>
   labs(x = "Posterior conditional odds ratio")
 ```
 
-# Model comparison - LOO-CV
+# All Models
+
+## All SMS eligible occasions
+
+We fit models:
+
+- full
+- no interaction (shared conditional timing/message effects)
+- timing only (no differential framing effect)
+- framing only (no differential timing effect)
+- shared (no differential effect due to timing/framing)
+
 
 ```{r}
-#| label: model-comparison-loo-cv
+#| label: model-all
+#| code-summary: Load model results and prepare table
+
+add_draw_lor <- function(x, d) {
+  x$eta <- d$Xdes %*% x$beta_trt
+  x$lor <- x$eta[-1] - x$eta[1]
+  x$lor_age <- d$Wdes %**% x$beta_age
+  x$lor_age <- x$lor_age - x$lor_age[4]
+  return(x)
+}
+
+fit <- readRDS(file.path(out_mods, "primary-model-index.rds"))
+fdat <- readRDS(file.path(out_mods, "primary-model-index-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo <- fit$loo()
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-index-sens2.rds"))
+fdat2 <- readRDS(file.path(out_mods, "primary-model-index-sens2-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo2 <- fit2$loo()
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-index-sens3.rds"))
+fdat3 <- readRDS(file.path(out_mods, "primary-model-index-sens3-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo3 <- fit3$loo()
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-index-sens4.rds"))
+fdat4 <- readRDS(file.path(out_mods, "primary-model-index-sens4-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo4 <- fit4$loo()
+
+fit5 <- readRDS(file.path(out_mods, "primary-model-index-sens5.rds"))
+fdat5 <- readRDS(file.path(out_mods, "primary-model-index-sens5-data.rds"))
+drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo5 <- fit5$loo()
+
+drws <- add_draw_lor(drws, fdat)
+drws2 <- add_draw_lor(drws2, fdat2)
+drws3 <- add_draw_lor(drws3, fdat3)
+drws4 <- add_draw_lor(drws4, fdat4)
+drws5 <- add_draw_lor(drws5, fdat5)
+
+rm(fit)
+rm(fit2)
+rm(fit3)
+rm(fit4)
+rm(fit5)
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  mutate(
+    or_0 = drws$lor,
+    or_2 = drws2$lor,
+    or_3 = drws3$lor,
+    or_4 = drws4$lor,
+    or_5 = drws5$lor
+  ) |>
+  pivot_longer(or_0:or_5, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model, 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab_sub <- pdat |>
+  filter(model == "Shared") |>
+  filter(row_number() == 1) |>
+  transmute(
+    model,
+    tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile(or, 0.025),
+    hi = quantile(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab <- pdat |>
+  filter(model != "Shared") |>
+  filter(!(model == "Timing only" & frm_fac != "Neutral")) |>
+  filter(!(model == "Framing only" & tim_fac != "-14 days")) |>
+  transmute(
+    model, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(`med_Shared`) |>
+  gt(groupname_col = "tim_fac") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+  cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(19:21, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(frm_fac = "") |>
+  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_align(2, align = "right") |>
+  tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+  tab_spanner(ends_with("interaction"), label = "No interaction") |>
+  tab_spanner(ends_with("Timing only"), label = "Timing only") |>
+  tab_spanner(ends_with("Framing only"), label = "Framing only") |>
+  tab_spanner(ends_with("Shared"), label = "Shared") |>
+  tab_options(table.font.size = "10px") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  )
+```
+
+```{r}
+#| label: tbl-model-treatment-all
+#| tbl-cap: Posterior conditional odds ratio by message and model.
+tab
+```
+
+```{r}
+#| label: fig-model-covariates-all
+#| code-summary: Prepare figure
+#| fig-height: 8
+#| fig-cap: Posterior conditional odds ratio by other covariates and model.
+p_age <- tibble(
+  posterior = exp(c(drws$lor_age, drws2$lor_age, drws3$lor_age, drws4$lor_age, drws5$lor_age)),
+  age = factor(rep(c(2, 4, 6, 12, 18, 48), times = 5)),
+  model = factor(
+      rep(c(0, 2, 3, 4, 5), each = 6), 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+)
+
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
+  clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
+  model = factor(
+      rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)), 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
+  epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
+  model = factor(
+      rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)), 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+)
+
+fig_age <- ggplot(p_age, aes(y = age, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Age", limits = rev) +
+  scale_x_log10("", breaks = c(0.5, 1, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (4 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+AC
+AC
+"
+
+fig_epoch + fig_age + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
+```
+
+```{r}
+#| label: loo-compare-models
+#| code-summary: PSIS-LOO model comparison
 print(
-  loo_compare(
-    list(
-      "Arm-specific" = loo_primary,
-      "Age-specific" = loo_agespec,
-      "Intervention-shared" = loo_sens2,
-      "No interaction" = loo_sens3,
-      "Timing-shared" = loo_sens4,
-      "Age-specific intervention-shared" = loo_agespec_shared,
-      "Age-specific timing-shared" = loo_age_shared_timing
-    )
-  ),
+  loo_compare(list(
+    "Full" = loo,
+    "No interection" = loo3,
+    "Timing only" = loo4,
+    "Framing only" = loo5,
+    "Shared" = loo2
+    # "Age-specific all shared" = loo_age_shared,
+    # "Age-specific timing shared" = loo_age_shared_timing
+  )),
   simplify = FALSE,
   digits = 2
 )
+```
+
+## Concurrent randomisations
+
+Restrict the analysis to *all* vaccination occasions for parents randomised in the first 3 cohorts. These models adjust as for the primary model:
+
+- message (fixed effect)
+- age (fixed effect)
+- clinic (random effect)
+- epoch (calendar time of scheduled vaccination, random walk)
+- parent (random effect)
+
+We fit models:
+
+- full
+- no interaction (shared conditional timing/message effects)
+- timing only (no differential framing effect)
+- framing only (no differential timing effect)
+- shared (no differential effect due to timing/framing)
+
+```{r}
+#| label: model-cc
+#| code-summary: Load model results
+
+add_draw_lor <- function(x, d) {
+  x$eta <- d$Xdes %*% x$beta_trt
+  x$lor <- x$eta[-1] - x$eta[1]
+  x$lor_age <- d$Wdes %**% x$beta_age
+  x$lor_age <- x$lor_age - x$lor_age[4]
+  return(x)
+}
+
+fit <- readRDS(file.path(out_mods, "primary-model-index-cc.rds"))
+fdat <- readRDS(file.path(out_mods, "primary-model-index-cc-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
+fdat2 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens2-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens3.rds"))
+fdat3 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens3-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
+fdat4 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens4-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+
+fit5 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens5.rds"))
+fdat5 <- readRDS(file.path(out_mods, "primary-model-index-cc-sens5-data.rds"))
+drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+
+drws <- add_draw_lor(drws, fdat)
+drws2 <- add_draw_lor(drws2, fdat2)
+drws3 <- add_draw_lor(drws3, fdat3)
+drws4 <- add_draw_lor(drws4, fdat4)
+drws5 <- add_draw_lor(drws5, fdat5)
+
+rm(fit)
+rm(fit2)
+rm(fit3)
+rm(fit4)
+rm(fit5)
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  mutate(
+    or_0 = drws$lor,
+    or_2 = drws2$lor,
+    or_3 = drws3$lor,
+    or_4 = drws4$lor,
+    or_5 = drws5$lor
+  ) |>
+  pivot_longer(or_0:or_5, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model, 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab_sub <- pdat |>
+  filter(model == "Shared") |>
+  filter(row_number() == 1) |>
+  transmute(
+    model,
+    tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile(or, 0.025),
+    hi = quantile(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab <- pdat |>
+  filter(model != "Shared") |>
+  filter(!(model == "Timing only" & frm_fac != "Neutral")) |>
+  filter(!(model == "Framing only" & tim_fac != "-14 days")) |>
+  transmute(
+    model, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(`med_Shared`) |>
+  gt(groupname_col = "tim_fac") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+  cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(19:21, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(frm_fac = "") |>
+  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_align(2, align = "right") |>
+  tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+  tab_spanner(ends_with("interaction"), label = "No interaction") |>
+  tab_spanner(ends_with("Timing only"), label = "Timing only") |>
+  tab_spanner(ends_with("Framing only"), label = "Framing only") |>
+  tab_spanner(ends_with("Shared"), label = "Shared") |>
+  tab_options(table.font.size = "10px") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  )
+```
+
+```{r}
+#| label: tbl-cc-model-treatment
+#| tbl-cap: Posterior conditional odds ratio by message and model.
+tab
+```
+
+```{r}
+#| label: fig-cc-model-covariates
+#| fig-height: 8
+p_age <- tibble(
+  posterior = exp(c(drws$lor_age, drws2$lor_age, drws3$lor_age, drws4$lor_age, drws5$lor_age)),
+  age = factor(rep(c(2, 4, 6, 12, 18, 48), times = 5)),
+  model = factor(
+      rep(c(0, 2, 3, 4, 5), each = 6), 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+)
+
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
+  clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
+  model = factor(
+      rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)), 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
+  epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
+  model = factor(
+      rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)), 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+)
+
+fig_age <- ggplot(p_age, aes(y = age, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Age", limits = rev) +
+  scale_x_log10("", breaks = c(0.5, 1, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (4 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+AC
+AC
+"
+
+fig_epoch + fig_age + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
 ```
 
 # Session {.appendix}
