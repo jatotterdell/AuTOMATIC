@@ -8,7 +8,7 @@ data {
   array[N] int v; // event indicator
   matrix[N, K] X; // design matrix
   array[N] int<lower=1> interval;
-  array[N] real log_exposure;
+  vector[N] log_exposure;
   array[N] int<lower=1> age; // age indicator
   array[N] int<lower=1> site; // site indicator
   array[N] int<lower=1> epoch; // epoch indicator
@@ -17,7 +17,8 @@ data {
   vector[K] b_sd; // prior for design coefficient parameters
 }
 parameters {
-  matrix<lower=0>[J, A] lambda;
+  // matrix<lower=0>[J, A] lambda;
+  matrix<multiplier=5>[J, A] log_lambda;
   vector[K] b_raw;
   vector[M_site] epsilon_site; // site coefficients
   vector[M_epoch - 1] epsilon_epoch; // epoch coefficients, first term = 0.
@@ -26,12 +27,12 @@ parameters {
 }
 transformed parameters {
   vector[K] b;
-  matrix[J, A] log_lambda;
+  // matrix[J, A] log_lambda;
   vector[M_site] gamma_site;
   vector[M_epoch] gamma_epoch;
   
   b = b_raw .* b_sd;
-  log_lambda = log(lambda);
+  // log_lambda = log(lambda);
   
   gamma_site = tau_site .* epsilon_site;
   // define random-walk(1) prior
@@ -40,22 +41,29 @@ transformed parameters {
 }
 model {
   // Linear predictor
-  vector[N] eta = X * b + gamma_site[site] + gamma_epoch[epoch];
+  vector[N] eta = X * b + gamma_site[site] + gamma_epoch[epoch]
+                  + log_exposure;
+  // for (n in 1 : N) {
+  //   eta[n] += log_lambda[interval[n], age[n]];
+  // }  
+  for (n in 1 : N) {
+    eta[n] += log_lambda[interval[n], 2];
+    if (age[n] != 2) {
+      eta[n] += log_lambda[interval[n], age[n]];
+    }
+  }
   
   // Prior
   for (a in 1 : A) {
-    target += gamma_lpdf(lambda[ : , a] | a0[ : , a], b0[ : , a]);
+    // lambda[ : , a] ~ gamma(a0[ : , a], b0[ : , a]);
+    log_lambda[ : , a] ~ normal(0, 5);
   }
-  target += std_normal_lpdf(b_raw) + std_normal_lpdf(epsilon_epoch)
-            + std_normal_lpdf(epsilon_site)
-            + student_t_lpdf(tau_site | 3, 0, 1)
-            - student_t_lccdf(0 | 3, 0, 1)
-            + student_t_lpdf(tau_epoch | 3, 0, 1)
-            - student_t_lccdf(0 | 3, 0, 1);
+  b_raw ~ std_normal();
+  epsilon_epoch ~ std_normal();
+  epsilon_site ~ std_normal();
+  tau_site ~ exponential(1);
+  tau_epoch ~ exponential(1);
   
   // Likelihood
-  for (n in 1 : N) {
-    target += poisson_log_lpmf(v[n] | log_lambda[interval[n], age[n]]
-                                      + eta[n] + log_exposure[n]);
-  }
+  v ~ poisson_log(eta);
 }

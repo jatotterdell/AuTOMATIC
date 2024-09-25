@@ -8,13 +8,14 @@ data {
   array[N] int v; // event indicator
   matrix[N, K] X; // design matrix
   array[N] int<lower=1> interval;
-  array[N] real log_exposure;
+  vector[N] log_exposure;
   array[N] int<lower=1> age; // age indicator
   array[N] int<lower=1> site; // site indicator
   array[N] int<lower=1> epoch; // epoch indicator
   matrix[J, A] a0;
   matrix[J, A] b0;
   vector[K] b_sd; // prior for design coefficient parameters
+  array[J] vector[K] b_des; // time-varying design
 }
 parameters {
   matrix<lower=0>[J, A] lambda;
@@ -31,7 +32,7 @@ transformed parameters {
   vector[M_epoch] gamma_epoch;
   
   for (j in 1 : J) {
-    b[j] = b_raw[j] .* b_sd;
+    b[j] = b_raw[j] .* b_sd .* b_des[j];
   }
   
   log_lambda = log(lambda);
@@ -43,27 +44,27 @@ transformed parameters {
 }
 model {
   // Linear predictor
-  // vector[N] eta = X * b + gamma_site[site] + gamma_epoch[epoch];
+  vector[N] eta = gamma_site[site] + gamma_epoch[epoch] + log_exposure;
+  // for (n in 1 : N) {
+  //   eta[n] += log_lambda[interval[n], age[n]] + X[n] * b[interval[n]];
+  // }
+  for (n in 1 : N) {
+    eta[n] += log_lambda[interval[n], 2] + X[n] * b[interval[n]];
+    if (age[n] != 2) {
+      eta[n] += log_lambda[interval[n], age[n]];
+    }
+  }
   
   // Prior
-  for (a in 1 : A) {
-    target += gamma_lpdf(lambda[ : , a] | a0[ : , a], b0[ : , a]);
-  }
   for (j in 1 : J) {
-    target += std_normal_lpdf(b_raw[j]);
+    lambda[j] ~ gamma(a0[j], b0[j]);
+    b_raw[j] ~ std_normal();
   }
-  target += std_normal_lpdf(epsilon_epoch) + std_normal_lpdf(epsilon_site)
-            + student_t_lpdf(tau_site | 3, 0, 1)
-            - student_t_lccdf(0 | 3, 0, 1)
-            + student_t_lpdf(tau_epoch | 3, 0, 1)
-            - student_t_lccdf(0 | 3, 0, 1);
+  epsilon_epoch ~ std_normal();
+  epsilon_site ~ std_normal();
+  tau_site ~ exponential(1);
+  tau_epoch ~ exponential(1);
   
   // Likelihood
-  for (n in 1 : N) {
-    target += poisson_log_lpmf(v[n] | log_lambda[interval[n], age[n]]
-                                      + X[n] * b[interval[n]]
-                                      + gamma_site[site[n]]
-                                      + gamma_epoch[epoch[n]]
-                                      + log_exposure[n]);
-  }
+  v ~ poisson_log(eta);
 }
