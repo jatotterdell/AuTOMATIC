@@ -972,17 +972,17 @@ p <- ggplot(lifetable_age, aes(time, value)) +
 
 p
 
-ctime <- 35
-mdat <- dat_all |>
-  filter(rand_list_id %in% 1:3) |>
-  filter(age == 48, tt_vax_cens_ext >= -14 | is.na(tt_vax_cens_ext)) |>
-  select(clinic_id, ctrl, timing, tt_vax_cens_ext) |>
-  mutate(
-    timing = factor(timing),
-    event = as.numeric(!is.na(tt_vax_cens_ext) & tt_vax_cens_ext <= ctime),
-    tte = if_else(is.na(tt_vax_cens_ext), ctime + 14, pmin(tt_vax_cens_ext, ctime) + 14)
-  )
-mfit <- coxph(Surv(tte, event) ~ timing + frailty(clinic_id), data = mdat)
+# ctime <- 35
+# mdat <- dat_all |>
+#   filter(rand_list_id %in% 1:3) |>
+#   filter(age == 48, tt_vax_cens_ext >= -14 | is.na(tt_vax_cens_ext)) |>
+#   select(clinic_id, ctrl, timing, tt_vax_cens_ext) |>
+#   mutate(
+#     timing = factor(timing),
+#     event = as.numeric(!is.na(tt_vax_cens_ext) & tt_vax_cens_ext <= ctime),
+#     tte = if_else(is.na(tt_vax_cens_ext), ctime + 14, pmin(tt_vax_cens_ext, ctime) + 14)
+#   )
+# mfit <- coxph(Surv(tte, event) ~ timing + frailty(clinic_id), data = mdat)
 ```
 
 ```{r}
@@ -1077,15 +1077,15 @@ tdat <- dat_all |>
       prettyNum(sum(tt_vax_cens_ext >= 0 & tt_vax_cens_ext < 7 & !is.na(tt_vax_cens_ext)), big.mark = ","),
       mean(tt_vax_cens_ext >= 0 & tt_vax_cens_ext < 7 & !is.na(tt_vax_cens_ext))
     ),
-    "[7, 28)" = sprintf(
+    "[7, 29)" = sprintf(
       "%s (%.2f)",
-      prettyNum(sum(tt_vax_cens_ext >= 7 & tt_vax_cens_ext < 28 & !is.na(tt_vax_cens_ext)), big.mark = ","),
-      mean(tt_vax_cens_ext >= 7 & tt_vax_cens_ext < 28 & !is.na(tt_vax_cens_ext))
+      prettyNum(sum(tt_vax_cens_ext >= 7 & tt_vax_cens_ext < 29 & !is.na(tt_vax_cens_ext)), big.mark = ","),
+      mean(tt_vax_cens_ext >= 7 & tt_vax_cens_ext < 29 & !is.na(tt_vax_cens_ext))
     ),
-    "[28, max)" = sprintf(
+    "[29, max)" = sprintf(
       "%s (%.2f)",
-      prettyNum(sum(tt_vax_cens_ext >= 28 & !is.na(tt_vax_cens_ext)), big.mark = ","),
-      mean(tt_vax_cens_ext >= 28 & !is.na(tt_vax_cens_ext))
+      prettyNum(sum(tt_vax_cens_ext >= 29 & !is.na(tt_vax_cens_ext)), big.mark = ","),
+      mean(tt_vax_cens_ext >= 29 & !is.na(tt_vax_cens_ext))
     ),
     .groups = "drop"
   )
@@ -1096,6 +1096,140 @@ tab <- tdat |>
   fmt_integer(2) |>
   tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
 tab
+```
+
+```{r}
+tdat <- dat_all |>
+  arrange(age) |>
+  group_by(clinic_id, age = fct_inorder(paste0(age, " month"))) |>
+  summarise(
+    "Scheduled" = n(),
+    "Vaccinated on time" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(vax_rec_ot, na.rm = TRUE), big.mark = ","),
+      mean(vax_rec_ot, na.rm = TRUE)
+    ),
+    "[-28, -14)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[-14, 0)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[0, 7)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    "[7, 28]" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+    ),
+    .groups = "drop"
+  )
+tab <- tdat |>
+  gt(rowname_col = "age", groupname_col = "clinic_id") |>
+  tab_spanner(label = "Vaccination timing (days)", columns = 4:7) |>
+  cols_align("right") |>
+  fmt_integer(2) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab
+```
+
+```{r}
+tdat <- dat_all |>
+  arrange(age) |>
+  group_by(clinic_id, age = fct_inorder(paste0(age, " month"))) |>
+  summarise(
+    "Scheduled" = n(),
+    "Vaccination record" = sprintf(
+      "%s (%.2f)",
+      prettyNum(
+        sum(
+          if_else(
+            age %in% c("2 month", "4 month"),
+            !is.na(tt_vax_cens_ext),
+            !is.na(tt_vax_cens_ext)
+          )
+        ),
+        big.mark = ","
+      ),
+      mean(if_else(
+        age %in% c("2 month", "4 month"),
+        !is.na(tt_vax_cens_ext),
+        !is.na(tt_vax_cens_ext)
+      ))
+    ),
+    "[-28, -14)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens_ext >= -28 & tt_vax_cens_ext < -14 & !is.na(tt_vax_cens_ext)), big.mark = ","),
+      mean(tt_vax_cens_ext >= -28 & tt_vax_cens_ext < -14 & !is.na(tt_vax_cens_ext))
+    ),
+    "[-14, 0)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens_ext >= -14 & tt_vax_cens_ext < 0 & !is.na(tt_vax_cens_ext)), big.mark = ","),
+      mean(tt_vax_cens_ext >= -14 & tt_vax_cens_ext < 0 & !is.na(tt_vax_cens_ext))
+    ),
+    "[0, 7)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens_ext >= 0 & tt_vax_cens_ext < 7 & !is.na(tt_vax_cens_ext)), big.mark = ","),
+      mean(tt_vax_cens_ext >= 0 & tt_vax_cens_ext < 7 & !is.na(tt_vax_cens_ext))
+    ),
+    "[7, 29)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens_ext >= 7 & tt_vax_cens_ext < 29 & !is.na(tt_vax_cens_ext)), big.mark = ","),
+      mean(tt_vax_cens_ext >= 7 & tt_vax_cens_ext < 29 & !is.na(tt_vax_cens_ext))
+    ),
+    "[29, max)" = sprintf(
+      "%s (%.2f)",
+      prettyNum(sum(tt_vax_cens_ext >= 29 & !is.na(tt_vax_cens_ext)), big.mark = ","),
+      mean(tt_vax_cens_ext >= 29 & !is.na(tt_vax_cens_ext))
+    ),
+    .groups = "drop"
+  )
+tab <- tdat |>
+  gt(rowname_col = "age", groupname_col = "clinic_id") |>
+  tab_spanner(label = "Vaccination timing (days)", columns = 4:6) |>
+  cols_align("right") |>
+  fmt_integer(2) |>
+  tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+tab
+```
+
+```{r}
+pdat <- dat_all |>
+  group_by(
+    age = factor(age),
+    clinic_id
+  ) |>
+  summarise(
+    n = n(),
+    y = sum(vax_rec_ot),
+    p = y / n()
+  ) |>
+  ungroup()
+
+ord <- pdat |>
+  summarise(p = sum(y) / sum(n), .by = clinic_id) |>
+  arrange(desc(p)) |>
+  pull(clinic_id)
+
+pdat <- pdat |>
+  mutate(clinic_id = factor(clinic_id, levels = ord))
+
+ggplot(pdat, aes(clinic_id)) +
+  facet_wrap(~age, ncol = 2) +
+  geom_col(aes(y = p)) +
+  scale_y_continuous("Proportion vaccinated on time", limit = c(0, 1)) +
+  scale_x_discrete("Clinic (ordered by overall proportion vaccinated on-time)") +
+  theme(
+    panel.grid.major.x = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
 ```
 
 ```{r}

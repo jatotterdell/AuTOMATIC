@@ -44,13 +44,14 @@ data {
   int N_basis;
   int M_basis;
   int N_clinic;
+  int M_x;
   matrix[N_basis, M_basis] M;
   matrix[N_basis, M_basis] I;
 
   array[N] int e;
   array[N] int y;
   array[N] int y_x;
-  array[N] int x;
+  matrix[N, M_x] X;
   array[N] int age;
   array[N] int clinic;
 }
@@ -58,7 +59,7 @@ data {
 parameters {
   array[6] simplex[M_basis] b_M;
   array[6] real b_Intercept;
-  real b_x;
+  vector[M_x] b_x;
   real<lower=0> s_clinic;
   vector[N_clinic] z_clinic;
 }
@@ -68,7 +69,7 @@ transformed parameters {
   vector[N_clinic] b_clinic = s_clinic * z_clinic;
   for(n in 1:N) {
     eta[n][1] = b_Intercept[age[n]] + b_clinic[clinic[n]];
-    eta[n][2] = eta[n][1] + b_x * x[n];
+    eta[n][2] = eta[n][1] + dot_product(X[n], b_x);
   }
 }
 

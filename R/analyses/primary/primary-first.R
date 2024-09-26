@@ -145,7 +145,7 @@ fit <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-sens2.rds"))
@@ -157,7 +157,7 @@ fit_cc <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.98
 )
 fit_cc$save_object(file.path(out_mods, "primary-model-first-cc-sens2.rds"))
@@ -170,7 +170,7 @@ fit <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97,
   refresh = 25
 )
@@ -183,7 +183,7 @@ fit_cc <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97,
   refresh = 25
 )
@@ -197,7 +197,7 @@ fit <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-sens4.rds"))
@@ -209,7 +209,7 @@ fit_cc <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.98
 )
 fit_cc$save_object(file.path(out_mods, "primary-model-first-cc-sens4.rds"))
@@ -222,7 +222,7 @@ fit <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-sens5.rds"))
@@ -234,7 +234,7 @@ fit_cc <- stanmod$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.98
 )
 fit_cc$save_object(file.path(out_mods, "primary-model-first-cc-sens5.rds"))
@@ -248,7 +248,7 @@ fit <- stanmod_age$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-age.rds"))
@@ -262,7 +262,7 @@ fit <- stanmod_age$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-age-sens3.rds"))
@@ -276,7 +276,7 @@ fit <- stanmod_age$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-age-sens2.rds"))
@@ -290,7 +290,7 @@ fit <- stanmod_age$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-age-sens4.rds"))
@@ -304,7 +304,7 @@ fit <- stanmod_age$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-first-age-sens5.rds"))
