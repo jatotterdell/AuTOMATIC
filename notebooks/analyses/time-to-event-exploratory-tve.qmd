@@ -1,0 +1,798 @@
+---
+title: Time-varying effect of message
+---
+
+The pre-specified analysis of the day of vaccination outcome made a simplifying assumption that the message effect on the hazard is constant and instantaneous. That is, that the message has an effect on the hazard as soon as it is sent, and that this effect is shared across all days following the message.
+
+This simpliyfying assumption is unrealistic for a number of reasons:
+
+- presumably, to attend some clinics for vaccination an appointment must be scheduled. Even if not, it seems unlikely that message would be received, a time arranged, and clinic attended all on the same day. A more likely scenario, if the message has any effect, may be that the message prompts scheduling of an appointment to attend for vaccination at a later date. Therefore, the effect of receiving a message would most likely lag the day on which the message was sent, perhaps increasing the probability of vaccination a week later say, but not necessarily on the day on which it was sent.
+- presumably the prompt only has an effect for a period of time, for example, if a prompt was sent 14 days before the due date, and this prompt does not result in scheduling an appointment around the vaccination due date, then it may be unlikely that the message still has an affect on probability of vaccination say 20 days after the message send date.
+
+Therefore, there is some interest in estimating time-varying effects of the messages.
+
+One obstacle is the computational demand of the pre-specified logistic-hazard model which is already burdensome to estimate. To overcome this, I've just aggregated over days to reduce computation to a degree. I've also used continuous-time piecewise-constant hazard model which is a bit quicker to sample than discrete-time logistic-hazard.
+
+## Model Time-varying Effect
+
+Let $d^\star$ denote the day a message is sent. We could consider:
+
+1. effect of message on each day, $d$, i.e. $\beta(d)$, distinct for each timing
+2. effect of message on each day, shared for all timings
+3. effect of message on lagged day from send date, shared for all timings, i.e. if send date is $d^\star$ then $\beta(d - d^\star)$
+
+with $\beta$ equal to zero for all $d<d^\star$.
+
+Option 1. seems implausible, e.g. a message sent on day -14 would have a greater effect on the day 0 hazard than a message sent on day 0. In 3., a message sent on day -14, say, might be assumed to have the same effect on day 0 as a message sent on day 0 has on day 14. This may be too restrictive an assumption (e.g. a message on day 0 may have greatest effect on day 7, whereas a message sent on day -14 might have greatest effect on day 0). So, the model just assumes 1.: a distinct effect for each day, specific to the message timing.
+
+In what follows, for simplicity, framing is ignored altogether, and only message timing is considered.
+
+## Modelling
+
+### Continuous-time piece-wise constant hazard
+
+### Discrete-time logistic hazard
+
+## Results
+
+```{r}
+#| label: setup
+#| code-summary: Setup R session
+library(dplyr)
+library(tidyr)
+library(forcats)
+library(qs)
+
+library(survival)
+library(cmdstanr)
+library(posterior)
+
+library(ggplot2)
+library(ggdist)
+library(ggthemes)
+library(patchwork)
+
+readRenviron(".env")
+
+options(mc.cores = 8)
+options(brms.backend = "cmdstanr")
+
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+
+theme_set(theme_bw(
+  base_size = 12,
+  base_family = "Libertinus Serif"
+) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(linewidth = 0.25),
+    strip.background = element_rect(fill = "white")
+  )
+)
+```
+
+```{r}
+#| label: data
+#| code-summary: Setup data used for models
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+dat_index <- dat_all |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  # filter(clinic_id != "TRT") |>
+  select(
+    parent_id, child_id, clinic_id, rand_list_id,
+    date_vax_due, arm, timing, control, age,
+    sms_time, tt_sms_snd_vax, tt_vax_cens, vax_rec_ot
+  ) |>
+  mutate(
+    rand_id = factor(rand_list_id, levels = max(rand_list_id):min(rand_list_id)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 56 + 1,
+    age = as.numeric(factor(age)),
+    e = if_else(!is.na(tt_vax_cens) & tt_vax_cens <= 28, 1, 0),
+    y = if_else(is.na(tt_vax_cens), 28, tt_vax_cens)
+  )
+
+# Further discretise
+brks <- c(-15, -8, -1, 0, 1, 6, 7, 13, 20, 28)
+d_brks <- diff(brks)
+b_des <- outer(brks[-length(brks)], c(-15, -1, 6), ">=") * 1
+
+
+datsplt <- survSplit(
+  Surv(y, e) ~ .,
+  data = dat_index,
+  cut = brks[-1],
+  zero = -15,
+  episode = "interval"
+) |>
+  as_tibble() |>
+  mutate(
+    age = factor(age),
+    arm_tv = factor(case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 ~ arm,
+      arm %in% 5:8 & tstart >= -1 ~ arm,
+      arm %in% 9:12 & tstart >= 6 ~ arm,
+      TRUE ~ 0
+    )),
+    tim_tv = factor(case_when(
+      arm_tv == 0 ~ 0,
+      arm_tv %in% 1:4 ~ 1,
+      arm_tv %in% 5:8 ~ 2,
+      arm_tv %in% 9:12 ~ 3,
+      TRUE ~ 0
+    )),
+    tim_tv1 = if_else(tim_tv == 1, 1, 0),
+    tim_tv2 = if_else(tim_tv == 2, 1, 0),
+    tim_tv3 = if_else(tim_tv == 3, 1, 0),
+    exposure = y - tstart,
+    interval = factor(
+      interval,
+      labels = paste("(", brks[-length(brks)], ", ", brks[-1], "]", sep = "")
+    )
+  )
+```
+
+## Piecewise-constant hazard results
+
+```{r}
+#| label: tvc-poisson
+#| code-summary: Load Poisson model results
+fls <- list.files(
+  file.path("out", "time-to-event", "models", "exploratory-tve", "poisson"),
+  full.names = TRUE
+)
+fls <- fls[!grepl("config|metric", fls)]
+fit_pois <- as_cmdstan_fit(fls)
+drw_pois <- as_draws_rvars(fit_pois$draws())
+rownames(drw_pois$log_lambda) <- levels(datsplt$interval)
+colnames(drw_pois$log_lambda) <- c(2, 4, 6, 12, 18, 48)
+drw_pois$lambda <- exp(cbind(
+  drw_pois$log_lambda[, 1] + drw_pois$log_lambda[, 2],
+  drw_pois$log_lambda[, 2],
+  drw_pois$log_lambda[, 3:6] + drw_pois$log_lambda[, 2]
+))
+
+fls <- list.files(
+  file.path("out", "time-to-event", "models", "exploratory-tve", "tve-poisson"),
+  full.names = TRUE
+)
+fls <- fls[!grepl("config|metric", fls)]
+fit_pois_tve <- as_cmdstan_fit(fls)
+drw_pois_tve <- as_draws_rvars(fit_pois_tve$draws())
+rownames(drw_pois_tve$log_lambda) <- levels(datsplt$interval)
+colnames(drw_pois_tve$log_lambda) <- c(2, 4, 6, 12, 18, 48)
+rownames(drw_pois_tve$b) <- rownames(drw_pois_tve$log_lambda)
+drw_pois_tve$lambda <- exp(cbind(
+  drw_pois_tve$log_lambda[, 1] + drw_pois_tve$log_lambda[, 2],
+  drw_pois_tve$log_lambda[, 2],
+  drw_pois_tve$log_lambda[, 3:6] + drw_pois_tve$log_lambda[, 2]
+))
+```
+
+::: {.callout-note collapse="true"}
+
+# Diagnosistics (time-varying covariate only)
+
+```{r}
+#| label: tvc-poisson-diagnostics
+#| code-summary: Model diagnostics and summary
+fit_pois$diagnostic_summary()
+fit_pois$summary(c("log_lambda", "b", "gamma_site", "gamma_epoch", "tau_site", "tau_epoch")) |>
+  print(n = Inf)
+```
+
+:::
+
+::: {.callout-note collapse="true"}
+
+# Diagnosistics (time-varying effect of time-varying covariate)
+
+```{r}
+#| label: tve-poisson-diagnostics
+#| code-summary: Model diagnostics and summary
+fit_pois_tve$diagnostic_summary()
+fit_pois_tve$summary(c("log_lambda", "b", "gamma_site", "gamma_epoch", "tau_site", "tau_epoch")) |>
+  print(n = Inf)
+```
+
+:::
+
+```{r}
+#| label: fig-tvc-poisson-reference-hazard
+#| fig-cap: Hazard and predicted cumulative vaccinations by age and day.
+make_lambda_tibble <- function(lambda, brks) {
+  tibble(
+    age = rep(c(2, 4, 6, 12, 18, 48), each = nrow(lambda)),
+    int = fct_inorder(rep(rownames(lambda), times = 6)),
+    tstart = rep(brks[-length(brks)], times = 6),
+    tstop = rep(brks[-1], times = 6),
+    len = tstop - tstart,
+    haz = c(lambda)
+  )
+}
+
+lam_dat <- make_lambda_tibble(drw_pois$lambda, brks) |>
+  mutate(haz = haz * len) |>
+  mutate(vax = 1 - exp(-cumsum(haz * len)), .by = age)
+
+p1 <- ggplot(lam_dat, aes(tstart)) +
+  facet_grid(. ~ age) +
+  geom_segment(
+    aes(
+      y = quantile2(haz, 0.5),
+      yend = quantile2(haz, 0.5),
+      x = tstart,
+      xend = tstop
+    ),
+    position = position_identity()
+  ) +
+  geom_rect(
+    aes(
+      ymin = quantile2(haz, 0.025),
+      ymax = quantile2(haz, 0.975),
+      xmin = tstart, xmax = tstop
+    ),
+    alpha = 0.2
+  ) +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  labs(y = "Hazard (median, 95% CrI)")
+
+p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
+  facet_wrap(~age, nrow = 1) +
+  stat_pointinterval() +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
+  ylim(0, NA) +
+  labs(y = "Vaccinated (median, 95% CrI)")
+
+p1 / p2
+```
+
+```{r}
+#| label: fig-tve-poisson-reference-hazard
+#| fig-cap: Hazard and predicted cumulative vaccinations by age and day, time-varying effect model.
+lam_dat <- make_lambda_tibble(drw_pois_tve$lambda, brks) |>
+  mutate(haz = haz * len) |>
+  mutate(vax = 1 - exp(-cumsum(haz * len)), .by = age)
+
+p1 <- ggplot(lam_dat, aes(tstart)) +
+  facet_grid(. ~ age) +
+  geom_segment(
+    aes(
+      y = quantile2(haz, 0.5),
+      yend = quantile2(haz, 0.5),
+      x = tstart,
+      xend = tstop
+    ),
+    position = position_identity()
+  ) +
+  geom_rect(
+    aes(
+      ymin = quantile2(haz, 0.025),
+      ymax = quantile2(haz, 0.975),
+      xmin = tstart, xmax = tstop
+    ),
+    alpha = 0.2
+  ) +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  labs(y = "Hazard (median, 95% CrI)")
+
+p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
+  facet_wrap(~age, nrow = 1) +
+  stat_pointinterval() +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
+  ylim(0, NA) +
+  labs(y = "Vaccinated (median, 95% CrI)")
+
+p1 / p2
+```
+
+```{r}
+#| label: fig-tvc-message-effect
+#| fig-cap: Posterior hazards ratio for message effect by timing.
+b_dat <- tibble(
+  tim = factor(c(-14, 0, 7)),
+  posterior = exp(drw_pois$b)
+)
+ggplot(b_dat, aes(xdist = posterior, y = tim)) +
+  stat_histinterval(breaks = 50) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_x_log10("Posterior hazard ratio") +
+  labs(y = "Message timing (relative to due date)")
+```
+
+```{r}
+#| label: fig-tve-message-effect
+#| fig-cap: Posterior hazards ratio for message effect by timing, time-varying effect.
+b_dat <- tibble(
+  int = fct_inorder(rep(rownames(drw_pois_tve$b), times = 3)),
+  tim = factor(rep(c(-14, 0, 7), each = nrow(drw_pois_tve$b))),
+  posterior = c(exp(drw_pois_tve$b))
+)
+ggplot(b_dat, aes(xdist = posterior, y = int)) +
+  facet_wrap(~tim) +
+  stat_histinterval(breaks = 25, .width = c(.8, 0.95)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_x_log10("Posterior hazard ratio") +
+  labs(y = "Message timing (relative to due date)")
+```
+
+```{r}
+#| label: tvc-poisson-treatment-effect
+#| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
+b_dat <- tibble(
+  timing = c(-14, 0, 7),
+  posterior = exp(drw_pois$b)
+) |>
+  mutate(
+    mn = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile2(posterior, 0.025),
+    hi = quantile2(posterior, 0.975),
+    pr = Pr(posterior > 1)
+  )
+
+lam0 <- drw_pois$lambda
+lam1 <- exp(log(drw_pois$lambda) + b_des[, 1] * drw_pois$b[1])
+lam2 <- exp(log(drw_pois$lambda) + b_des[, 2] * drw_pois$b[2])
+lam3 <- exp(log(drw_pois$lambda) + b_des[, 3] * drw_pois$b[3])
+haz_dat <- tibble(
+  int = fct_inorder(rep(rownames(lam0), times = ncol(lam0) * 4)),
+  tstart = rep(brks[-length(brks)], times = ncol(lam0) * 4),
+  tstop = rep(brks[-1], times = ncol(lam0) * 4),
+  len = tstop - tstart,
+  age = rep(rep(c(2, 4, 6, 12, 18, 48), each = nrow(lam0)), times = 4),
+  tim = factor(rep(c("None", "-14", "0", "7"), each = nrow(lam0) * ncol(lam0)), levels = c("None", "-14", "0", "7")),
+  haz = c(lam0, lam1, lam2, lam3)
+) |>
+  arrange(int) |>
+  mutate(
+    vax = 1 - exp(-cumsum(haz * len)),
+    .by = c(age, tim)
+  ) |>
+  mutate(
+    dif = vax - vax[1],
+    .by = c(age, int)
+  )
+
+ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
+  facet_wrap(~age) +
+  stat_pointinterval(
+    aes(colour = tim),
+    point_size = 1.5, ,
+    position = position_dodge(width = 0.5)
+  ) +
+  scale_color_colorblind() +
+  labs(x = "Day interval", y = "Difference in proportion") +
+  ylim(-0.025, 0.15) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+#| label: tve-poisson-treatment-effect
+#| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
+b_dat <- tibble(
+  int = rep(rownames(drw_pois_tve$b), times = 3),
+  timing = rep(c(-14, 0, 7), each = nrow(drw_pois_tve$b)),
+  posterior = c(exp(drw_pois_tve$b))
+) |>
+  mutate(
+    mn = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile2(posterior, 0.025),
+    hi = quantile2(posterior, 0.975),
+    pr = Pr(posterior > 1)
+  )
+
+lam0 <- drw_pois_tve$lambda
+lam1 <- exp(log(drw_pois_tve$lambda) + b_des[, 1] * drw_pois_tve$b[, 1])
+lam2 <- exp(log(drw_pois_tve$lambda) + b_des[, 2] * drw_pois_tve$b[, 2])
+lam3 <- exp(log(drw_pois_tve$lambda) + b_des[, 3] * drw_pois_tve$b[, 3])
+haz_dat <- tibble(
+  int = fct_inorder(rep(rownames(lam0), times = ncol(lam0) * 4)),
+  tstart = rep(brks[-length(brks)], times = ncol(lam0) * 4),
+  tstop = rep(brks[-1], times = ncol(lam0) * 4),
+  len = tstop - tstart,
+  age = rep(rep(c(2, 4, 6, 12, 18, 48), each = nrow(lam0)), times = 4),
+  tim = factor(rep(c("None", "-14", "0", "7"), each = nrow(lam0) * ncol(lam0)), levels = c("None", "-14", "0", "7")),
+  haz = c(lam0, lam1, lam2, lam3)
+) |>
+  arrange(int) |>
+  mutate(
+    vax = 1 - exp(-cumsum(haz * len)),
+    .by = c(age, tim)
+  ) |>
+  mutate(
+    dif = vax - vax[1],
+    .by = c(age, int)
+  )
+
+ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
+  facet_wrap(~age) +
+  stat_pointinterval(
+    aes(colour = tim),
+    point_size = 1.5,
+    position = position_dodge(width = 0.5)
+  ) +
+  scale_color_colorblind() +
+  labs(x = "Day interval", y = "Difference in proportion") +
+  ylim(-0.025, 0.15) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+#| label: fig-tvc-poisson-posterior-predictive
+#| fig-cap: Posterior check (just based on a sub-sample of 50 draws, so take with a grain of salt), constant effect.
+dat_pred <- dat_index |>
+  mutate(y = 28, e = 0)
+dat_pred_splt <- survSplit(
+  Surv(y, e) ~ .,
+  data = dat_pred,
+  cut = brks[-1],
+  zero = -15,
+  episode = "interval"
+) |>
+  as_tibble() |>
+  as_tibble() |>
+  mutate(
+    age = factor(age),
+    arm_tv = factor(case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 ~ arm,
+      arm %in% 5:8 & tstart >= -1 ~ arm,
+      arm %in% 9:12 & tstart >= 6 ~ arm,
+      TRUE ~ 0
+    )),
+    tim_tv = factor(case_when(
+      arm_tv == 0 ~ 0,
+      arm_tv %in% 1:4 ~ 1,
+      arm_tv %in% 5:8 ~ 2,
+      arm_tv %in% 9:12 ~ 3,
+      TRUE ~ 0
+    )),
+    tim_tv1 = if_else(tim_tv == 1, 1, 0),
+    tim_tv2 = if_else(tim_tv == 2, 1, 0),
+    tim_tv3 = if_else(tim_tv == 3, 1, 0),
+    exposure = y - tstart,
+    interval = factor(
+      interval,
+      labels = paste("(", brks[-length(brks)], ", ", brks[-1], "]", sep = "")
+    )
+  )
+Xdes <- rbind(0, kronecker(diag(1, 3), rep(1, 4)))
+X <- Xdes[as.numeric(dat_pred_splt$arm_tv), ]
+drw_pois_sub <- resample_draws(drw_pois, ndraw = 50)
+eta <- with(
+  drw_pois_sub,
+  drop(X %*% b + gamma_site[dat_pred_splt$clinic] + gamma_epoch[dat_pred_splt$epoch])
+)
+dim(eta) <- c(nrow(drw_pois_sub$log_lambda), nrow(dat_pred))
+haz_n <- exp(log(drw_pois_sub$lambda[, dat_pred$age]) + eta)
+vax_n <- rvar_apply(haz_n, 2, \(x) 1 - exp(-cumsum(x * d_brks)))
+vax_dat <- tibble(
+  age = dat_index$age,
+  e = dat_index$e,
+  epred_e = drop(vax_n)
+)
+
+vax_pred_dat <- tibble(
+  age = rep(dat_index$age, each = 9),
+  interval = fct_inorder(rep(levels(datsplt$interval), times = nrow(dat_index))),
+  epred_e = c(t(vax_n))
+) |>
+  summarise(
+    epred_e = rvar_mean(epred_e), .by = c(age, interval)
+  ) |>
+  arrange(age, interval)
+vax_dat <- datsplt |>
+  summarise(e = sum(e), n = n(), .by = c(interval, age)) |>
+  arrange(age, interval) |>
+  mutate(p = cumsum(e) / n[1], .by = age) |>
+  mutate(age = as.numeric(age)) |>
+  left_join(vax_pred_dat)
+
+vax_dat |>
+  ggplot(aes(interval, p)) +
+  facet_wrap(~age) +
+  stat_interval(aes(ydist = epred_e)) +
+  geom_point()
+```
+
+
+```{r}
+#| label: fig-tve-poisson-posterior-predictive
+#| fig-cap: Posterior check (just based on a sub-sample of 50 draws), time-varying effect.
+dat_pred <- dat_index |>
+  mutate(y = 28, e = 0)
+dat_pred_splt <- survSplit(
+  Surv(y, e) ~ .,
+  data = dat_pred,
+  cut = brks[-1],
+  zero = -15,
+  episode = "interval"
+) |>
+  as_tibble() |>
+  as_tibble() |>
+  mutate(
+    age = factor(age),
+    arm_tv = factor(case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 ~ arm,
+      arm %in% 5:8 & tstart >= -1 ~ arm,
+      arm %in% 9:12 & tstart >= 6 ~ arm,
+      TRUE ~ 0
+    )),
+    tim_tv = factor(case_when(
+      arm_tv == 0 ~ 0,
+      arm_tv %in% 1:4 ~ 1,
+      arm_tv %in% 5:8 ~ 2,
+      arm_tv %in% 9:12 ~ 3,
+      TRUE ~ 0
+    )),
+    tim_tv1 = if_else(tim_tv == 1, 1, 0),
+    tim_tv2 = if_else(tim_tv == 2, 1, 0),
+    tim_tv3 = if_else(tim_tv == 3, 1, 0),
+    exposure = y - tstart,
+    interval = factor(
+      interval,
+      labels = paste("(", brks[-length(brks)], ", ", brks[-1], "]", sep = "")
+    )
+  )
+Xdes <- rbind(0, kronecker(diag(1, 3), rep(1, 4)))
+X <- Xdes[as.numeric(dat_pred_splt$arm_tv), ]
+drw_pois_tve_sub <- resample_draws(drw_pois_tve, ndraw = 50)
+eta <- with(
+  drw_pois_tve_sub,
+  drop(rfun(rowSums)(X * b[dat_pred_splt$interval, ]) + gamma_site[dat_pred_splt$clinic] + gamma_epoch[dat_pred_splt$epoch])
+)
+dim(eta) <- c(nrow(drw_pois_tve_sub$log_lambda), nrow(dat_pred))
+haz_n <- exp(log(drw_pois_tve_sub$lambda[, dat_pred$age]) + eta)
+vax_n <- rvar_apply(haz_n, 2, \(x) 1 - exp(-cumsum(x * d_brks)))
+vax_dat <- tibble(
+  age = dat_index$age,
+  e = dat_index$e,
+  epred_e = drop(vax_n)
+)
+
+vax_pred_dat <- tibble(
+  age = rep(dat_index$age, each = 9),
+  interval = fct_inorder(rep(levels(datsplt$interval), times = nrow(dat_index))),
+  epred_e = c(t(vax_n))
+) |>
+  summarise(
+    epred_e = rvar_mean(epred_e), .by = c(age, interval)
+  ) |>
+  arrange(age, interval)
+vax_dat <- datsplt |>
+  summarise(e = sum(e), n = n(), .by = c(interval, age)) |>
+  arrange(age, interval) |>
+  mutate(p = cumsum(e) / n[1], .by = age) |>
+  mutate(age = as.numeric(age)) |>
+  left_join(vax_pred_dat)
+
+vax_dat |>
+  ggplot(aes(interval, p)) +
+  facet_wrap(~age) +
+  stat_interval(aes(ydist = epred_e)) +
+  geom_point()
+```
+
+## Logistic-hazard
+
+```{r}
+#| label: tve-logistic
+#| code-summary: Load logistic model results
+fls <- list.files(
+  file.path("out", "time-to-event", "models", "exploratory-tve", "logistic"),
+  full.names = TRUE
+)
+fls <- fls[!grepl("config|metric", fls)]
+fit <- as_cmdstan_fit(fls)
+drw <- as_draws_rvars(fit$draws())
+rownames(drw$logit_lambda) <- levels(datsplt$interval)
+colnames(drw$logit_lambda) <- c(2, 4, 6, 12, 18, 48)
+drw$lambda <- exp(cbind(
+  drw$logit_lambda[, 1] + drw$logit_lambda[, 2],
+  drw$logit_lambda[, 2],
+  drw$logit_lambda[, 3:6] + drw$logit_lambda[, 2]
+))
+rownames(drw$lambda) <- rownames(drw$logit_lambda)
+colnames(drw$lambda) <- colnames(drw$logit_lambda)
+
+fls <- list.files(
+  file.path("out", "time-to-event", "models", "exploratory-tve", "tve-logistic"),
+  full.names = TRUE
+)
+fls <- fls[!grepl("config|metric", fls)]
+fit_tve <- as_cmdstan_fit(fls)
+drw_tve <- as_draws_rvars(fit_tve$draws())
+rownames(drw_tve$logit_lambda) <- levels(datsplt$interval)
+colnames(drw_tve$logit_lambda) <- c(2, 4, 6, 12, 18, 48)
+rownames(drw_tve$b) <- rownames(drw_tve$logit_lambda)
+drw_tve$lambda <- exp(cbind(
+  drw_tve$logit_lambda[, 1] + drw_tve$logit_lambda[, 2],
+  drw_tve$logit_lambda[, 2],
+  drw_tve$logit_lambda[, 3:6] + drw_tve$logit_lambda[, 2]
+))
+rownames(drw_tve$lambda) <- rownames(drw_tve$logit_lambda)
+colnames(drw_tve$lambda) <- colnames(drw_tve$logit_lambda)
+```
+
+::: {.callout-note collapse="true"}
+
+# Diagnosistics (time-varying covariate only)
+
+```{r}
+#| label: tvc-logistic-diagnostics
+#| code-summary: Model diagnostics and summary
+fit$diagnostic_summary()
+fit$summary(c("logit_lambda", "b", "gamma_site", "gamma_epoch", "tau_site", "tau_epoch")) |>
+  print(n = Inf)
+```
+
+:::
+
+::: {.callout-note collapse="true"}
+
+# Diagnosistics (time-varying effect of time-varying covariate)
+
+```{r}
+#| label: tve-logistic-diagnostics
+#| code-summary: Model diagnostics and summary
+fit_tve$diagnostic_summary()
+fit_tve$summary(c("logit_lambda", "b", "gamma_site", "gamma_epoch", "tau_site", "tau_epoch")) |>
+  print(n = Inf)
+```
+
+:::
+
+```{r}
+#| label: fig-tvc-logistic-reference-hazard
+#| fig-cap: Hazard and predicted cumulative vaccinations by age and day.
+lam_dat <- make_lambda_tibble(drw$lambda, brks) |>
+  mutate(vax = 1 - cumprod(1 - haz), .by = age)
+
+p1 <- ggplot(lam_dat, aes(tstart)) +
+  facet_grid(. ~ age) +
+  geom_segment(
+    aes(
+      y = quantile2(haz, 0.5),
+      yend = quantile2(haz, 0.5),
+      x = tstart,
+      xend = tstop
+    ),
+    position = position_identity()
+  ) +
+  geom_rect(
+    aes(
+      ymin = quantile2(haz, 0.025),
+      ymax = quantile2(haz, 0.975),
+      xmin = tstart, xmax = tstop
+    ),
+    alpha = 0.2
+  ) +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  labs(y = "Hazard (median, 95% CrI)")
+
+p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
+  facet_wrap(~age, nrow = 1) +
+  stat_pointinterval() +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
+  ylim(0, NA) +
+  labs(y = "Vaccinated (median, 95% CrI)")
+
+p1 / p2
+```
+
+```{r}
+#| label: fig-tve-logistic-reference-hazard
+#| fig-cap: Hazard and predicted cumulative vaccinations by age and day, time-varying effect model.
+lam_dat <- make_lambda_tibble(drw_tve$lambda, brks) |>
+  mutate(vax = 1 - cumprod(1 - haz), .by = age)
+
+p1 <- ggplot(lam_dat, aes(tstart)) +
+  facet_grid(. ~ age) +
+  geom_segment(
+    aes(
+      y = quantile2(haz, 0.5),
+      yend = quantile2(haz, 0.5),
+      x = tstart,
+      xend = tstop
+    ),
+    position = position_identity()
+  ) +
+  geom_rect(
+    aes(
+      ymin = quantile2(haz, 0.025),
+      ymax = quantile2(haz, 0.975),
+      xmin = tstart, xmax = tstop
+    ),
+    alpha = 0.2
+  ) +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  labs(y = "Hazard (median, 95% CrI)")
+
+p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
+  facet_wrap(~age, nrow = 1) +
+  stat_pointinterval() +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
+  ylim(0, NA) +
+  labs(y = "Vaccinated (median, 95% CrI)")
+
+p1 / p2
+```
+
+```{r}
+#| label: fig-tve-logistic-message-effect
+#| fig-cap: Posterior hazards ratio for message effect by timing, time-varying effect.
+b_dat <- tibble(
+  int = fct_inorder(rep(rownames(drw_tve$b), times = 3)),
+  tim = factor(rep(c(-14, 0, 7), each = nrow(drw_tve$b))),
+  posterior = c(exp(drw_tve$b))
+)
+ggplot(b_dat, aes(xdist = posterior, y = int)) +
+  facet_wrap(~tim) +
+  stat_histinterval(breaks = 25, .width = c(.8, 0.95)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_x_log10("Posterior continuation ratio") +
+  labs(y = "Message timing (relative to due date)")
+```
+
+```{r}
+#| label: tve-logistic-treatment-effect
+#| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
+b_dat <- tibble(
+  int = rep(rownames(drw_tve$b), times = 3),
+  timing = rep(c(-14, 0, 7), each = nrow(drw_tve$b)),
+  posterior = c(exp(drw_tve$b))
+) |>
+  mutate(
+    mn = mean(posterior),
+    sd = sd(posterior),
+    median = median(posterior),
+    lo = quantile2(posterior, 0.025),
+    hi = quantile2(posterior, 0.975),
+    pr = Pr(posterior > 1)
+  )
+
+lam0 <- drw_tve$lambda
+lam1 <- rfun(plogis)(rfun(qlogis)(drw_tve$lambda) + b_des[, 1] * drw_tve$b[, 1])
+lam2 <- rfun(plogis)(rfun(qlogis)(drw_tve$lambda) + b_des[, 2] * drw_tve$b[, 2])
+lam3 <- rfun(plogis)(rfun(qlogis)(drw_tve$lambda) + b_des[, 3] * drw_tve$b[, 3])
+haz_dat <- tibble(
+  int = fct_inorder(rep(rownames(drw_tve$logit_lambda), times = ncol(lam0) * 4)),
+  tstart = rep(brks[-length(brks)], times = ncol(lam0) * 4),
+  tstop = rep(brks[-1], times = ncol(lam0) * 4),
+  len = tstop - tstart,
+  age = rep(rep(c(2, 4, 6, 12, 18, 48), each = nrow(lam0)), times = 4),
+  tim = factor(rep(c("None", "-14", "0", "7"), each = nrow(lam0) * ncol(lam0)), levels = c("None", "-14", "0", "7")),
+  haz = c(lam0, lam1, lam2, lam3)
+) |>
+  arrange(int) |>
+  mutate(
+    vax = 1 - cumprod(1 - haz),
+    .by = c(age, tim)
+  ) |>
+  mutate(
+    dif = vax - vax[1],
+    .by = c(age, int)
+  )
+
+ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
+  facet_wrap(~age) +
+  stat_pointinterval(
+    aes(colour = tim),
+    point_size = 1.5,
+    position = position_dodge(width = 0.5)
+  ) +
+  scale_color_colorblind() +
+  labs(x = "Day interval", y = "Difference in proportion") +
+  ylim(-0.025, 0.15) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```

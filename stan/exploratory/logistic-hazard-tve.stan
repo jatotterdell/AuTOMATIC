@@ -17,7 +17,7 @@ data {
   array[J] vector[K] b_des; // time-varying design
 }
 transformed data {
-  real lambda_mn = -3.0;
+  real lambda_mn = 0.0;
   real lambda_sd = 5.0;
 }
 parameters {
@@ -46,8 +46,11 @@ model {
   // Linear predictor
   vector[N] eta;
   for (n in 1 : N) {
-    eta[n] = logit_lambda[interval[n], age[n]] + X[n] * b[interval[n]]
-             + gamma_site[site[n]];
+    eta[n] = logit_lambda[interval[n], 2] + X[n] * b[interval[n]]
+             + gamma_site[site[n]] + gamma_epoch[epoch[n]];
+    if(age[n] != 2) {
+      eta[n] += logit_lambda[interval[n], age[n]];
+    }
   }
   
   // Prior
@@ -56,10 +59,8 @@ model {
     target += std_normal_lpdf(b_raw[j]);
   }
   target += std_normal_lpdf(epsilon_epoch) + std_normal_lpdf(epsilon_site)
-            + normal_lpdf(tau_site | 0, 1)
-            - normal_lccdf(0 | 0, 1)
-            + normal_lpdf(tau_epoch | 0, 1)
-            - normal_lccdf(0 | 0, 1);
+            + exponential_lpdf(tau_site | 1)
+            + exponential_lpdf(tau_epoch | 1);
   
   // Likelihood
   for (n in 1 : N) {

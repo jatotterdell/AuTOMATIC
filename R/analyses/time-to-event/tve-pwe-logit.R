@@ -30,6 +30,7 @@ dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome
 dat_index <- dat_all |>
   filter(vax_index) |>
   filter(row_number() == 1, .by = parent_id) |>
+  # filter(clinic_id != "TRT") |>
   select(
     parent_id, child_id, clinic_id, rand_list_id,
     date_vax_due, arm, timing, control, age,
@@ -38,14 +39,14 @@ dat_index <- dat_all |>
   mutate(
     rand_id = factor(rand_list_id, levels = max(rand_list_id):min(rand_list_id)),
     clinic = as.numeric(factor(clinic_id)),
-    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1,
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 56 + 1,
     age = as.numeric(factor(age)),
     e = if_else(!is.na(tt_vax_cens) & tt_vax_cens <= 28, 1, 0),
     y = if_else(is.na(tt_vax_cens), 28, tt_vax_cens)
   )
 
 # Further discretise
-brks <- c(-15, -8, -1, 0, 1, 2, 3, 4, 5, 6, 13, 20, 28)
+brks <- c(-15, -8, -1, 0, 1, 6, 7, 13, 20, 28)
 d_brks <- diff(brks)
 
 datsplt <- survSplit(
@@ -115,7 +116,7 @@ sdat <- list(
   age = datsplt$age,
   site = datsplt$clinic,
   epoch = datsplt$epoch,
-  a0 = a0 + 1e-5,
+  a0 = a0,
   b0 = matrix(1, nrow(a0), ncol(a0)),
   b_sd = rep(1, ncol(X)),
   b_des = b_des
@@ -129,8 +130,8 @@ dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 sfit <- smod$sample(
   data = sdat,
   chains = 8,
-  iter_warmup = 250,
-  iter_sampling = 250,
+  iter_warmup = 500,
+  iter_sampling = 625,
   refresh = 10,
   adapt_delta = 0.9,
   seed = 27191,
@@ -145,8 +146,8 @@ dir.create(out_dir_tve, recursive = TRUE, showWarnings = FALSE)
 sfit_tve <- smod_tve$sample(
   data = sdat,
   chains = 8,
-  iter_warmup = 250,
-  iter_sampling = 250,
+  iter_warmup = 500,
+  iter_sampling = 625,
   refresh = 10,
   adapt_delta = 0.9,
   seed = 27191,
@@ -156,6 +157,20 @@ sfit_tve <- smod_tve$sample(
 
 # Discrete-time logistic-hazard ----
 ## No time-varying effect
+smod_lh <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard.stan"))
+out_dir_lh <- file.path("out", "time-to-event", "models", "exploratory-tve", "logistic")
+dir.create(out_dir_lh, recursive = TRUE, showWarnings = FALSE)
+sfit_lh <- smod_lh$sample(
+  data = sdat,
+  chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  refresh = 10,
+  adapt_delta = 0.9,
+  seed = 27191,
+  output_dir = out_dir_lh,
+  output_basename = "logistic"
+)
 
 ## Time-varying effect
 smod_lh_tve <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard-tve.stan"))
@@ -164,8 +179,8 @@ dir.create(out_dir_tve, recursive = TRUE, showWarnings = FALSE)
 sfit_lh_tve <- smod_lh_tve$sample(
   data = sdat,
   chains = 8,
-  iter_warmup = 250,
-  iter_sampling = 250,
+  iter_warmup = 500,
+  iter_sampling = 625,
   refresh = 10,
   adapt_delta = 0.9,
   seed = 27191,
