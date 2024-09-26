@@ -8,6 +8,7 @@ project:
     - notebooks/data/*.qmd
     - notebooks/methods/*.qmd
     - "!notebooks/methods/prior.qmd"
+    - "!notebooks/methods/m-spline.qmd"
     - reports/*.qmd
     - presentation/*.qmd
     - index.qmd

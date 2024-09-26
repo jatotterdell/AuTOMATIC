@@ -218,7 +218,7 @@ make_lambda_tibble <- function(lambda, brks) {
 
 lam_dat <- make_lambda_tibble(drw_pois$lambda, brks) |>
   mutate(haz = haz * len) |>
-  mutate(vax = 1 - exp(-cumsum(haz * len)), .by = age)
+  mutate(vax = 1 - exp(-cumsum(haz)), .by = age)
 
 p1 <- ggplot(lam_dat, aes(tstart)) +
   facet_grid(. ~ age) +
@@ -246,7 +246,7 @@ p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
   facet_wrap(~age, nrow = 1) +
   stat_pointinterval() +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
-  ylim(0, NA) +
+  ylim(0, 1) +
   labs(y = "Vaccinated (median, 95% CrI)")
 
 p1 / p2
@@ -257,7 +257,7 @@ p1 / p2
 #| fig-cap: Hazard and predicted cumulative vaccinations by age and day, time-varying effect model.
 lam_dat <- make_lambda_tibble(drw_pois_tve$lambda, brks) |>
   mutate(haz = haz * len) |>
-  mutate(vax = 1 - exp(-cumsum(haz * len)), .by = age)
+  mutate(vax = 1 - exp(-cumsum(haz)), .by = age)
 
 p1 <- ggplot(lam_dat, aes(tstart)) +
   facet_grid(. ~ age) +
@@ -285,7 +285,7 @@ p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
   facet_wrap(~age, nrow = 1) +
   stat_pointinterval() +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
-  ylim(0, NA) +
+  ylim(0, 1) +
   labs(y = "Vaccinated (median, 95% CrI)")
 
 p1 / p2
@@ -322,7 +322,7 @@ ggplot(b_dat, aes(xdist = posterior, y = int)) +
 ```
 
 ```{r}
-#| label: tvc-poisson-treatment-effect
+#| label: fig-tvc-poisson-treatment-effect
 #| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
 b_dat <- tibble(
   timing = c(-14, 0, 7),
@@ -374,7 +374,7 @@ ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
 ```
 
 ```{r}
-#| label: tve-poisson-treatment-effect
+#| label: fig-tve-poisson-treatment-effect
 #| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
 b_dat <- tibble(
   int = rep(rownames(drw_pois_tve$b), times = 3),
@@ -425,6 +425,10 @@ ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
   ylim(-0.025, 0.15) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
+
+::: {.callout-note collapse="true"}
+
+## Posterior check
 
 ```{r}
 #| label: fig-tvc-poisson-posterior-predictive
@@ -583,6 +587,8 @@ vax_dat |>
   geom_point()
 ```
 
+:::
+
 ## Logistic-hazard
 
 ```{r}
@@ -684,7 +690,7 @@ p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
   facet_wrap(~age, nrow = 1) +
   stat_pointinterval() +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
-  ylim(0, NA) +
+  ylim(0, 1) +
   labs(y = "Vaccinated (median, 95% CrI)")
 
 p1 / p2
@@ -722,10 +728,24 @@ p2 <- ggplot(lam_dat, aes(tstop, ydist = vax)) +
   facet_wrap(~age, nrow = 1) +
   stat_pointinterval() +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7), limit = c(-14, 28)) +
-  ylim(0, NA) +
+  ylim(0, 1) +
   labs(y = "Vaccinated (median, 95% CrI)")
 
 p1 / p2
+```
+
+```{r}
+#| label: fig-tvc-logistic-message-effect
+#| fig-cap: Posterior hazards ratio for message effect by timing.
+b_dat <- tibble(
+  tim = factor(c(-14, 0, 7)),
+  posterior = exp(drw$b)
+)
+ggplot(b_dat, aes(xdist = posterior, y = tim)) +
+  stat_histinterval(breaks = 50) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_x_log10("Posterior continuation ratio") +
+  labs(y = "Message timing (relative to due date)")
 ```
 
 ```{r}
@@ -745,7 +765,7 @@ ggplot(b_dat, aes(xdist = posterior, y = int)) +
 ```
 
 ```{r}
-#| label: tve-logistic-treatment-effect
+#| label: fig-tve-logistic-treatment-effect
 #| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
 b_dat <- tibble(
   int = rep(rownames(drw_tve$b), times = 3),
