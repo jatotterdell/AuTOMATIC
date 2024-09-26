@@ -1,0 +1,33 @@
+---
+title: Prior
+---
+
+```{r}
+library(mvnfast)
+library(matrixStats)
+
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+
+Xdes <- get_design()$X
+Xdes <- cbind(1, rbind(0, diag(1, 12)))
+Qdes <- get_design()$Q
+mus <- c(qlogis(0.8), 0, rep(0, 11))
+sds <- c(2.5, rep(1, 12))
+sds <- c(2.5, 1, rep(1, 5), rep(1, 6))
+
+b <- rmvn(1e5, mus, diag(sds^2))
+eta <- b %*% t(Xdes)
+b_un <- b %*% t(Qdes)
+
+diag(cov(eta))
+diag(cov(eta - eta[, 1]))
+diag(cov(eta - eta[, 13]))
+
+diag(cov(eta - rowMeans2(eta[, 2:13])))
+sd(eta[, 2] - rowMeans2(eta[, 2:5]))
+sd(eta[, 2] - rowMeans2(eta[, c(2, 6, 10)]))
+
+sd(eta[, 2] - eta[, 1])
+sd(eta[, 7] - eta[, 2])
+```

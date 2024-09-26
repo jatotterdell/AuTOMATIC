@@ -1,0 +1,581 @@
+---
+title: M-spline continuous time model
+execute: 
+  eval: false
+---
+
+One issue with the discrete time model is the required computation. We could alternatively treat day of vaccination as continuous. If the message is time-varying then need at most a two-piece-wise function.
+
+Denote the M-spline function by $M(t;\gamma,k,\delta) = \sum_{l=1}^L \gamma_l M_l(t;k,\delta)$ where $\delta$ is the degree and knot locations are $k$. Similarly, the integrated I-spline function is $I(t;\gamma,k,\delta) = \sum_{l=1}^L \gamma_l I_l(t;k,\delta)$, where $\sum_{l=1}^L \gamma_l=0$.
+
+Recall, that our definition of the hazard is
+
+$$
+\begin{aligned}
+\lambda_i(t) &= \lambda_0(t)\exp(\eta_i(t)) \\
+\ln\lambda_i(t) &= \ln\lambda_0(t) + \eta_i(t) \\
+\Lambda_i(t) &= \int_{0}^t \lambda_i(u)\exp(\eta_i(u))\ du \\
+S_i(t) &= \exp(-\Lambda_i(t))
+\end{aligned}
+$$
+
+where $\lambda_0(t) = M(t;\gamma,k,\delta)$ and $\eta_i(t)$ is at most two-pieces with changepoint $t^\star$. Then
+
+$$
+\begin{aligned}
+\Lambda_i(t) &= \int_{0}^t \lambda_i(t) \\ 
+&= \int_{0}^t M(u;\gamma,k,\delta)\exp(\eta_i(u))\ du \\
+&= \int_{0}^{t^\star} M(u;\gamma,k,\delta)\exp(\eta_{i0})\ du + \int_{t^\star}^{t} M(u;\gamma,k,\delta)\exp(\eta_{i1})\ du \\
+&= \exp(\eta_{i0})\int_{0}^{t^\star} M(u;\gamma,k,\delta)\ du + \exp(\eta_{i1}) \int_{t^\star}^{t} M(u;\gamma,k,\delta)\ du \\
+&= \exp(\eta_{i0})\int_{0}^{t^\star} M(u;\gamma,k,\delta)\ du + \exp(\eta_{i1})
+\left[\int_{0}^{t} M(u;\gamma,k,\delta)\ du - \int_{0}^{t^\star} M(u;\gamma,k,\delta)\ du\right] \\
+&= I(t^\star;\gamma,k,\delta)\exp(\eta_{i0}) + \left[I(t;\gamma,k,\delta) - I(t^\star;\gamma,k,\delta)\right]\exp(\eta_{i1}) \\
+&= I(t;\gamma,k,\delta)\exp(\eta_{i1}) + I(t^\star;\gamma,k,\delta)\left[\exp(\eta_{i0}) - \exp(\eta_{i1})\right].
+\end{aligned}
+$$
+
+so that 
+
+$$
+\begin{aligned}
+\ln\Lambda_i(t) &= \ln\left\{I(t;\gamma,k,\delta)\exp(\eta_{i1}) + I(t^\star;\gamma,k,\delta)\left[\exp(\eta_{i0}) - \exp(\eta_{i1})\right]\right\} \\
+&= \text{ln-sum-exp}(\ln I(t^\star;\gamma,k,\delta) + \eta_{i0}, \ln\left[I(t;\gamma,k,\delta) - I(t^\star;\gamma,k,\delta)\right] + \eta_{i1}).
+\end{aligned}
+$$
+
+
+The survival function is,
+
+$$
+\begin{aligned}
+S_i(t) &= \exp\left\{-\left(I(t^\star;\gamma,k,\delta)\exp(\eta_{i0}) + \left[I(t;\gamma,k,\delta) - I(t^\star;\gamma,k,\delta)\right]\exp(\eta_{i1})\right)\right\} \\
+\ln S_i(t) &= -\Lambda_i(t)
+\end{aligned}
+$$
+
+If $t < t^\star$ then all the above reduces to just the usual non-time-varying case. 
+
+The log likelihood contribution if no event is experienced is just $\ln S_i(T)$ ($T$ being the censoring time of 28 days say) and if an event is experienced it is $\ln\lambda_i(t_i) + \ln S_i(t_i)$.
+
+This should all be easily implementable in Stan. For each $i=1,\ldots,n$ we just require:
+
+- $M(t_i;\gamma,k,\delta)$
+- $I(t_i;\gamma,k,\delta)$ and if $t_i>t_i^\star$, $I(t^\star_i;\gamma,k,\delta)$
+- $\eta_{i0}$ ($t < t_i^\star$) and $\eta_{i1}$ ($t \leq t_i^\star$)
+
+This can be implemented in the "counting-process" setup, because
+
+- if no event occurs before $t_1$, just add $\ln S_i(t_1)$ to the log-likelihood
+- subsequently, add $\ln S_i(t_2) - \ln S_i(t_1)$ if no event occurs to $t_2$
+
+## Example
+
+```{r}
+# Data
+library(dplyr)
+library(tidyr)
+library(forcats)
+library(qs)
+
+library(cmdstanr)
+library(posterior)
+library(splines2)
+library(HRW)
+library(survival)
+library(ggplot2)
+library(ggsurvfit)
+
+readRenviron(".env")
+
+options(mc.cores = 4)
+
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+
+mod <- cmdstan_model(file.path("stan", "exploratory", "m-spline.stan"))
+
+dat_mod <- dat_all |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  select(parent_id, child_id, clinic_id, rand_list_id, date_vax_due, arm, control, age, sms_time, tt_sms_snd_vax, tt_vax_cens, vax_rec_ot) |>
+  filter(!tt_sms_snd_vax %in% c(-75, -18, -3)) |>
+  filter(!(is.na(tt_sms_snd_vax) & arm %in% 2:5)) |>
+  mutate(
+    rand_id = factor(rand_list_id, levels = max(rand_list_id):min(rand_list_id)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1,
+    age = as.numeric(factor(age)),
+    tim = factor(case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 ~ 1,
+      arm %in% 5:8 ~ 2,
+      arm %in% 9:12 ~ 3
+    )),
+    x = 1 - control,
+    y_x = if_else(x == 0, -14, tt_sms_snd_vax),
+    y_x = if_else(x == 0, -14, sms_time),
+    e = if_else(!is.na(tt_vax_cens) & tt_vax_cens <= 28, 1, 0),
+    y = if_else(is.na(tt_vax_cens), 28, tt_vax_cens)
+  ) |>
+  select(-tt_sms_snd_vax, -tt_vax_cens, -vax_rec_ot) |>
+  arrange(date_vax_due) |>
+  mutate(
+    y_x = if_else(y_x < -14, -14, y_x)
+  )
+
+# Setup so that each subject has 1 or 2 rows...
+# 1st row goes up to day of intervention (or event if intervention starts at -14)
+# 2nd row goes up to event day or day 28 censoring
+dat_base <- dat_mod  |>
+  mutate(tstart = -14, tstop = if_else(e == 0, 29, y + 0.5)) |>
+  select(parent_id, clinic_id, rand_id, arm, control, age, clinic, epoch, tstart, tstop)
+
+dat_time <- dat_mod |>
+  select(parent_id, y_x, y, e) |>
+  mutate(yt = if_else(e == 0, 29, y + 0.5))
+
+dat_merg <- tmerge(
+  dat_base,
+  dat_time,
+  id = parent_id,
+  vax = event(yt, e),
+  x = tdc(y_x),
+  tstart = dat_base$tstart,
+  tstop = dat_base$tstop,
+  options = list(idname = "parent_id")
+) |>
+  mutate(
+    arm_x = arm * x,
+    trt_x = as.numeric(arm * x > 0),
+    tim1 = as.numeric((arm %in% 1:4) * x),
+    tim2 = as.numeric((arm %in% 5:8) * x),
+    tim3 = as.numeric((arm %in% 9:12) * x),
+    tdif = tstop - tstart
+  ) |>
+  as_tibble()
+
+fit <- coxph(
+  Surv(y, e) ~ x + strata(age) + frailty(clinic) + rand_id,
+  data = dat_mod
+)
+
+fit2 <- coxph(
+  Surv(y, e) ~ tim + strata(age) + frailty(clinic) + rand_id,
+  data = dat_mod
+)
+
+summary(survfit(fit))
+summary(fit)
+
+cox_surv <- tidy_survfit(survfit(fit)) |>
+  select(time, strata, estimate)
+levels(cox_surv$strata) <- c(2, 4, 6, 12, 18, 48)
+cox_basehaz <- basehaz(fit) |>
+  as_tibble()
+levels(cox_basehaz$strata) <- c(2, 4, 6, 12, 18, 48)
+
+ggplot(cox_basehaz, aes(time, exp(-hazard))) + 
+  facet_wrap( ~ strata) + 
+  geom_step() +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+```
+
+```{r}
+knts <- seq(-7, 21, length.out = 8)
+knts <- c(-7, -3, -1, 0, 1, 3, 7, 14, 21)
+Mmat <- mSpline(-14:28, knots = knts, intercept = TRUE, Boundary.knots = c(-14, 29))
+Imat <- mSpline(-14:28, knots = knts, intercept = TRUE, integral = TRUE, Boundary.knots = c(-14, 29))
+# Imat <- iSpline(-14:28 + 14, knots = knts + 14, intercept = TRUE)
+
+# To treat days as continuous, I'm assuming events
+# occur in the middle of the day on average.
+# E.g. 
+#  - if event occurs on "due date" then y = 1 <=> t = 0.5
+#  - if event occurs "14 days before" then y = -14 <=> t = -13.5
+#  - if event occurs "28 days after" then y = 28 <=> t = 28.5
+# This is just to ensure that Pr(y = -14 <=> t = -13.5) > 0.
+# I assume messages occur at the start of the day, e.g. SMS on due date is at t = 0.
+M <- predict(Mmat, -14:28 + 0.5)
+class(M) <- "matrix"
+I <- predict(Imat, -14:28 + 0.5)
+class(I) <- "matrix"
+
+Mi <- predict(Mmat, dat_mod$y + 0.5)
+Ii <- predict(Imat, dat_mod$y + 0.5)
+
+X <- get_design()$X[, -1]
+X <- get_design()$X[, 2:7]
+X <- get_design()$X[, 2, drop = F]
+mdat <- list(
+  N = nrow(dat_mod),
+  M_basis = ncol(Mi),
+  N_basis = nrow(Mi),
+  N_clinic = max(dat_mod$clinic),
+  N_epoch = max(dat_mod$epoch),
+  M_X = ncol(X),
+  M = Mi,
+  I = Ii,
+  e = dat_mod$e,
+  X = X[dat_mod$arm + 1, , drop = F],
+  age = dat_mod$age,
+  clinic = dat_mod$clinic,
+  epoch = dat_mod$epoch
+)
+
+mfit <- mod$sample(
+  data = mdat,
+  chains = 4,
+  refresh = 25,
+  iter_warmup = 250,
+  iter_sampling = 250,
+  adapt_delta = 0.95
+)
+
+mdrw <- as_draws_rvars(mfit$draws())
+
+haz <- (M %*% t(mdrw$b_M)) * rbind(exp(mdrw$b_Intercept))
+chaz <- (I %*% t(mdrw$b_M)) * rbind(exp(mdrw$b_Intercept))
+vax <- 1 - exp(-chaz)
+
+vax_dat <- tibble(
+  time = rep(-14:28, times = 6),
+  strata = factor(rep(c(2, 4, 6, 12, 18, 48), each = 43)),
+  haz = c(haz),
+  chaz = c(chaz),
+  vax = c(vax)
+)
+
+left_join(
+  vax_dat,
+  cox_basehaz
+) |>
+  ggplot(aes(time, exp(-hazard))) + 
+  facet_wrap( ~ strata) + 
+  geom_step() +
+  geom_line(aes(y = median(exp(-chaz))), col = "blue") +
+  geom_ribbon(aes(
+    ymin = quantile2(exp(-chaz), 0.025), 
+    ymax = quantile2(exp(-chaz), 0.975)
+    ), fill = "blue", alpha = 0.2) +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+
+
+
+ggplot(vax_dat, aes(time, colour = strata, fill = strata)) +
+  geom_line(aes(y = median(vax))) +
+  geom_ribbon(aes(ymin = quantile2(vax, 0.025), ymax = quantile2(vax, 0.975)), alpha = 0.25, colour = NA) +
+  scale_x_continuous(breaks = seq(-14, 28, 1))
+
+ggplot(vax_dat, aes(time, colour = strata, fill = strata)) +
+  geom_line(aes(y = median(haz))) +
+  geom_ribbon(aes(ymin = quantile2(haz, 0.025), ymax = quantile2(haz, 0.975)), alpha = 0.25, colour = NA) +
+  scale_x_continuous(breaks = seq(-14, 28, 1))
+
+
+round(quantile2(exp(X %*% mdrw$b_x), c(0.025, 0.5, 0.975)), 2)
+round(Pr(exp(X %*% mdrw$b_x) > 1), 3)
+```
+
+## Time-varying intervention
+
+```{r}
+
+
+fit <- coxph(
+  Surv(tstart, tstop, vax) ~ tim1 + tim2 + tim3 + strata(age) + factor(clinic) + rand_id,
+  data = dat_merg
+)
+cox_surv <- tidy_survfit(survfit(fit)) |>
+  select(time, strata, estimate)
+levels(cox_surv$strata) <- c(2, 4, 6, 12, 18, 48)
+
+ggplot(cox_surv, aes(time, estimate)) + 
+  facet_wrap( ~ strata) + 
+  geom_step() +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+
+knts <- seq(-7, 21, length.out = 8)
+knts <- c(-7, -3, -1, 0, 1, 3, 7, 14, 21)
+knts <- c(-7, 0, 7, 14, 21)
+Mmat <- mSpline(-14:28, knots = knts, intercept = TRUE, Boundary.knots = c(-14, 29))
+Imat <- mSpline(-14:28, knots = knts, intercept = TRUE, integral = TRUE, Boundary.knots = c(-14, 29))
+
+Mi <- predict(Mmat, dat_merg$tstop)
+Ii_start <- predict(Imat, dat_merg$tstart)
+Ii_stop <- predict(Imat, dat_merg$tstop)
+Ii <- Ii_stop - Ii_start
+
+X <- get_design()$X[, 2, drop = F]
+X <- rbind(0, kronecker(diag(1, 3), rep(1, 4)))
+
+mdat <- list(
+  N = nrow(dat_merg),
+  M_basis = ncol(Mi),
+  N_basis = nrow(Mi),
+  N_clinic = max(dat_merg$clinic),
+  N_epoch = nlevels(dat_merg$rand_id),
+  M_X = ncol(X),
+  M = Mi,
+  I = Ii,
+  e = dat_merg$vax,
+  X = X[dat_merg$arm_x + 1, , drop = F],
+  age = dat_merg$age,
+  clinic = dat_merg$clinic,
+  epoch = dat_merg$rand_id
+)
+
+mfit <- mod$sample(
+  data = mdat,
+  chains = 4,
+  refresh = 25,
+  iter_warmup = 250,
+  iter_sampling = 250,
+  adapt_delta = 0.9
+)
+
+mdrw <- as_draws_rvars(mfit$draws())
+
+M <- predict(Mmat, -14:29)
+class(M) <- "matrix"
+I <- predict(Imat, -14:29)
+class(I) <- "matrix"
+
+haz <- (M %*% t(mdrw$b_M)) * rbind(exp(mdrw$b_Intercept))
+surv <- exp(-(I %*% t(mdrw$b_M)) * rbind(exp(mdrw$b_Intercept)))
+vax <- 1 - surv
+
+haz1 <- (M %*% t(mdrw$b_M)) * rbind(exp(mdrw$b_Intercept)) * exp(mdrw$b_x[1])
+surv1 <- exp(-(I %*% t(mdrw$b_M)) * rbind(exp(mdrw$b_Intercept)) * exp(mdrw$b_x[1]))
+vax1 <- 1 - surv1
+
+vax_dat <- tibble(
+  time = rep(-14:29, times = 6),
+  age = factor(rep(c(2, 4, 6, 12, 18, 48), each = 44)),
+  haz = c(haz),
+  vax = c(vax)
+)
+
+ggplot(vax_dat, aes(time, colour = age, fill = age)) +
+  geom_line(aes(y = median(vax))) +
+  geom_ribbon(aes(ymin = quantile2(vax, 0.025), ymax = quantile2(vax, 0.975)), alpha = 0.25, colour = NA) +
+  scale_x_continuous(breaks = seq(-15, 28, 1))
+
+ggplot(vax_dat, aes(time, colour = age, fill = age)) +
+  geom_line(aes(y = median(haz))) +
+  geom_ribbon(aes(ymin = quantile2(haz, 0.025), ymax = quantile2(haz, 0.975)), alpha = 0.25, colour = NA) +
+  scale_x_continuous(breaks = seq(-15, 28, 1))
+
+ggplot(vax_dat, aes(time, colour = age, fill = age)) +
+  geom_line(aes(y = median(log(haz)))) +
+  geom_ribbon(aes(ymin = quantile2(log(haz), 0.025), ymax = quantile2(log(haz), 0.975)), alpha = 0.25, colour = NA) +
+  scale_x_continuous(breaks = seq(-15, 28, 1))
+
+round(quantile2(exp(X %*% mdrw$b_x), c(0.025, 0.5, 0.975)), 2)
+round(Pr(exp(X %*% mdrw$b_x) > 1), 3)
+```
+
+```{r}
+mod <- cmdstan_model(file.path("stan", "exploratory", "tv-m-spline.stan"))
+
+X <- get_design()$X[, -1]
+mdat <- list(
+  N = nrow(dat_merg),
+  M_basis = ncol(M),
+  N_basis = nrow(M),
+  N_clinic = max(dat_merg$clinic),
+  M_x = ncol(X),
+  M = M,
+  I = I,
+  e = dat_merg$e,
+  y = dat_merg$y + 15,
+  y_x = dat_mod$y_x + 15,
+  X = X[dat_mod$arm + 1, ],
+  age = dat_mod$age,
+  clinic = dat_mod$clinic
+)
+
+mfit <- mod$sample(
+  data = mdat,
+  chains = 4,
+  refresh = 100,
+  iter_warmup = 500,
+  iter_sampling = 500
+)
+
+mdrw <- as_draws_rvars(mfit$draws())
+```
+
+## Time-varying intervention effect
+
+```{r}
+dat_splt <- survSplit(Surv(y, e) ~ ., data = dat_mod, cut = seq(-7, 28, 7), zero = -15, episode = "tgroup") |>
+  as_tibble()
+fit <- coxph(
+  Surv(tstart, y, e) ~ x*strata(tgroup) + strata(age) + frailty(clinic) + rand_id,
+  data = dat_splt
+)
+```
+
+## `pammtools`
+
+```{r}
+library(pammtools)
+library(mgcv)
+
+dat_mod$y2 <- dat_mod$y + 15
+dat_ped <- as_ped(
+  dat_mod, 
+  formula = Surv(y2, e) ~ age + tim + clinic + rand_id + epoch,
+  cut = 1:43
+) |>
+  # as_tibble() |>
+  mutate(age = factor(age))
+
+fit <- pamm(
+  ped_status ~ s(tend, by = age) + tim + s(clinic, bs = "re") + rand_id,
+  data = dat_ped
+)
+
+newdf <- dat_ped |>
+  make_newdata(
+    tend = 1:43,
+    age = levels(dat_ped)$age
+  )
+newdf |>
+  add_hazard(fit) |>
+  mutate(day = tend - 15) |>
+  ggplot(aes(day)) +
+  facet_wrap( ~ age) +
+  geom_stephazard(aes(y = hazard)) +
+  geom_stepribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = 0.2) +
+  ylab(expression(hat(lambda)(t))) + xlab(expression(t)) +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+
+newdf |>
+  mutate(intlen = 1) |>
+  group_by(age) |>
+  add_surv_prob(fit) |>
+  mutate(day = tend - 15) |>
+  ggplot(aes(day)) +
+  facet_wrap( ~ age) +
+  geom_line(aes(y = surv_prob)) +
+  geom_ribbon(aes(ymin = surv_lower, ymax = surv_upper), alpha = 0.2) +
+  ylab(expression(hat(lambda)(t))) + xlab(expression(t)) +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+```
+
+### Time-varying effect
+
+```{r}
+fit <- pamm(
+  ped_status ~ s(tend, by = interaction(age, tim), k = 8) + s(clinic, bs = "re") + rand_id,
+  data = dat_ped
+)
+
+term.df <- dat_ped |>
+  make_newdata(
+    tend = 1:43,
+    age = levels(dat_ped$age),
+    tim = levels(dat_ped$tim)
+  ) |>
+  group_by(age, tim) |>
+  add_hazard(fit) |>
+  mutate(day = tend - 15)
+
+ggplot(term.df, aes(x = day, y = hazard)) +
+  facet_grid(tim ~ age) +
+  geom_step() +
+  geom_stepribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = 0.2) +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+
+term.df |>
+  ungroup() |>
+  mutate(dif = hazard - hazard[1:43], .by = age) |>
+  ggplot(aes(x = day, y = dif)) +
+  facet_grid(tim ~ age) +
+  geom_step() +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+
+term.df <- dat_ped |>
+  make_newdata(
+    tend = 1:43,
+    age = levels(dat_ped$age),
+    tim = levels(dat_ped$tim)
+  ) |>
+  group_by(age, tim) |>
+  add_surv_prob(fit) |>
+  mutate(day = tend - 15)
+
+ggplot(term.df, aes(x = day, y = surv_prob)) +
+  facet_grid(tim ~ age) +
+  geom_step() +
+  geom_stepribbon(aes(ymin = surv_lower, ymax = surv_upper), alpha = 0.2) +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+
+term.df |>
+  ungroup() |>
+  mutate(dif = surv_prob - surv_prob[1:43], .by = age) |>
+  ggplot(aes(x = day, y = dif)) +
+  facet_grid(tim ~ age) +
+  geom_step() +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+```
+
+### Time-varying covariate
+
+```{r}
+dat_ped_tv <- dat_ped |>
+  mutate(
+    tim = factor(case_when(
+      tim == 0 ~ 0,
+      tim == 1 ~ 1,
+      tim == 2 & tstart >= 14 ~ 2,
+      tim == 3 & tstart >= 21 ~ 3,
+      TRUE ~ 0
+    ))
+  )
+fit_tv <- pamm(
+  ped_status ~ s(tend, by = interaction(age, tim), k = 8) + s(clinic, bs = "re") + rand_id,
+  data = dat_ped
+)
+
+
+term.df <- dat_ped |>
+  make_newdata(
+    tend = 1:43,
+    age = levels(dat_ped$age),
+    tim = levels(dat_ped$tim)
+  ) |>
+  mutate(
+    tim_tmp = tim,
+    tim = case_when(
+      tim == 2 & tstart < 14 ~ '0',
+      tim == 3 & tstart < 21 ~ '0',
+      TRUE ~ tim
+    )
+  ) |>
+  group_by(age, tim) |>
+  add_hazard(fit_tv, type = "link") |>
+  ungroup() |>
+  mutate(day = tend - 15, tim = tim_tmp)
+
+ggplot(term.df, aes(x = day, y = hazard)) +
+  facet_grid(tim ~ age) +
+  geom_step() +
+  geom_stepribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = 0.2) +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+
+term.df |>
+  ungroup() |>
+  arrange(tim) |>
+  mutate(dif = hazard - hazard[1:43], .by = age) |>
+  ggplot(aes(x = day, y = dif)) +
+  facet_grid(tim ~ age) +
+  geom_step() +
+  geom_hline(yintercept = 0, linetype = 2) +
+  scale_x_continuous(breaks = seq(-14, 28, 7))
+```
