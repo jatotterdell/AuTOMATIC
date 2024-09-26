@@ -1,0 +1,17 @@
+{
+  "hash": "cc2e769bc3655a4a23390c6aa9df80d3",
+  "result": {
+    "engine": "knitr",
+    "markdown": "---\ntitle: Vaccine Product Name\ndescription: |\n  In the processing no use has been made of the vaccine product name field.\n  The reason that this field has not been used is that the system\n  uses a dropdown box field where only one vaccine can be selected.\n  Multiple  vaccines may be given at a visit, and the one vaccine\n  which is selected may not reflect all vaccines given. \n\n  The purpose of this script is to investigate the vaccine product name field.\n---\n\n::: {.cell}\n\n```{.r .cell-code  code-summary=\"Session setup\"}\n# Setup ----\nlibrary(tidyverse)\nlibrary(qs)\n\n# Models\nlibrary(HRW)\nlibrary(cmdstanr)\nlibrary(posterior)\nlibrary(loo)\n\n# Figures\nlibrary(paletteer)\nlibrary(ggdist)\nlibrary(ggh4x)\nlibrary(patchwork)\n\n# Tables\nlibrary(gt)\n\noptions(mc.cores = 12)\nreadRenviron(\".env\")\nrefit_model <- FALSE\n\nout_figs <- file.path(\"out\", \"primary\", \"figures\")\nout_tabs <- file.path(\"out\", \"primary\", \"tables\")\nout_mods <- file.path(\"out\", \"primary\", \"models\")\nmod_path <- file.path(\"stan\", \"middleware\", \"automatic_lr_model.stan\")\n\nif (!dir.exists(out_figs)) dir.create(out_figs)\nif (!dir.exists(out_tabs)) dir.create(out_tabs)\nif (!dir.exists(out_mods)) dir.create(out_mods)\n\ntheme_set(\n  theme_bw(\n    base_size = 9,\n    base_family = \"Libertinus Serif\"\n  ) +\n    theme(\n      panel.grid.minor = element_blank(),\n      panel.grid.major = element_line(linewidth = 0.25),\n      strip.background = element_rect(fill = \"white\")\n    )\n)\n\n# Functions ----\nsource(file.path(\"R\", \"middleware\", \"functions.R\"))\nsource(file.path(\"R\", \"middleware\", \"trial_params.R\"))\nsource(file.path(\"R\", \"analyses\", \"primary\", \"shared.R\"))\n```\n:::\n\n::: {.cell}\n\n```{.r .cell-code}\ndat_all <- qread(file.path(Sys.getenv(\"AUTOMATIC_RDS\"), \"data-analysis.qs\"))\ndat_first <- dat_all |> filter(vax_first)\ndat_index <- dat_all |> filter(vax_index)\n```\n:::\n\n\n\n\n## Vaccine product name\n\n### Age-specific\n\n\n\n\n::: {.cell}\n\n```{.r .cell-code}\npdat <- dat_all |>\n  filter(vax_rec_ot == 1) |>\n  count(vax_name_rec = tolower(vax_name_rec), age) |>\n  arrange(desc(n), .by = age) |>\n  mutate(\n    ord = fct_inorder(interaction(age, vax_name_rec, drop = TRUE))\n  )\npdat |>\n  ggplot(aes(reorder(ord, n, decreasing = TRUE), n)) +\n  facet_wrap(~age, scales = \"free\") +\n  geom_col() +\n  scale_x_discrete(\"Product name\", breaks = pdat$ord, labels = gsub(\"^.*\\\\.\", \"\", pdat$ord)) +\n  theme(axis.text.x = element_text(angle = 45, hjust = 1))\n```\n\n::: {.cell-output-display}\n![Most common vaccine product names for all vaccinations by age for on-time vaccinations only.](vaccine-product-name_files/figure-html/fig-all-age-1.png){#fig-all-age width=576}\n:::\n:::\n",
+    "supporting": [
+      "vaccine-product-name_files"
+    ],
+    "filters": [
+      "rmarkdown/pagebreak.lua"
+    ],
+    "includes": {},
+    "engineDependencies": {},
+    "preserve": {},
+    "postProcess": true
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "hash": "79dc665c38ae0fc33b01c2c490338dff",
+  "result": {
+    "engine": "knitr",
+    "markdown": "---\ntitle: AuTOMATIC Analyses and Results\nengine: knitr\n---\n\n\n\nThis website is used to document notes, results, and outputs relating to the analysis of the AuTOMATIC trial data.\nThis site can be used as a reference with more detailed information than what may be provided in the summary report or manuscripts.\n\n\n# Report\n\nA draft report is available below. This report includes only the most relevant collection of outputs. Additional details are available on this site.\n\n\n\n\n::: {.cell}\n<style type=\"text/css\">\n.embed-container {\n    position: relative;\n    padding-bottom: 129%;\n    height: 0;\n    overflow: hidden;\n    max-width: 100%;\n}\n\n.embed-container iframe,\n.embed-container object,\n.embed-container embed {\n    position: absolute;\n    top: 0;\n    left: 0;\n    width: 100%;\n    height: 100%;\n}\n</style>\n:::\n\n```{=html}\n<p class=\"text-center\">\n  <a class=\"btn btn-primary btn-lg report-download\" href=\"reports/automatic-results.pdf\" target=\"_blank\">\n    &ensp;Download current report\n  </a>\n</p>\n\n<div class=\"embed-container\">\n  <iframe src=\"reports/automatic-results.pdf\" style=\"border: 0.5px\"></iframe>\n</div>\n```\n",
+    "supporting": [],
+    "filters": [
+      "rmarkdown/pagebreak.lua"
+    ],
+    "includes": {},
+    "engineDependencies": {},
+    "preserve": {},
+    "postProcess": true
+  }
+}
