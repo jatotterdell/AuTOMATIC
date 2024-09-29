@@ -98,6 +98,7 @@ dat_index <- dat_all |>
 
 # Further discretise
 brks <- c(-15, -8, -1, 0, 1, 6, 7, 13, 20, 28)
+brks <- c(-15, -8, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 20, 28)
 d_brks <- diff(brks)
 b_des <- outer(brks[-length(brks)], c(-15, -1, 6), ">=") * 1
 
@@ -324,19 +325,6 @@ ggplot(b_dat, aes(xdist = posterior, y = int)) +
 ```{r}
 #| label: fig-tvc-poisson-treatment-effect
 #| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
-b_dat <- tibble(
-  timing = c(-14, 0, 7),
-  posterior = exp(drw_pois$b)
-) |>
-  mutate(
-    mn = mean(posterior),
-    sd = sd(posterior),
-    median = median(posterior),
-    lo = quantile2(posterior, 0.025),
-    hi = quantile2(posterior, 0.975),
-    pr = Pr(posterior > 1)
-  )
-
 lam0 <- drw_pois$lambda
 lam1 <- exp(log(drw_pois$lambda) + b_des[, 1] * drw_pois$b[1])
 lam2 <- exp(log(drw_pois$lambda) + b_des[, 2] * drw_pois$b[2])
@@ -376,20 +364,6 @@ ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
 ```{r}
 #| label: fig-tve-poisson-treatment-effect
 #| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
-b_dat <- tibble(
-  int = rep(rownames(drw_pois_tve$b), times = 3),
-  timing = rep(c(-14, 0, 7), each = nrow(drw_pois_tve$b)),
-  posterior = c(exp(drw_pois_tve$b))
-) |>
-  mutate(
-    mn = mean(posterior),
-    sd = sd(posterior),
-    median = median(posterior),
-    lo = quantile2(posterior, 0.025),
-    hi = quantile2(posterior, 0.975),
-    pr = Pr(posterior > 1)
-  )
-
 lam0 <- drw_pois_tve$lambda
 lam1 <- exp(log(drw_pois_tve$lambda) + b_des[, 1] * drw_pois_tve$b[, 1])
 lam2 <- exp(log(drw_pois_tve$lambda) + b_des[, 2] * drw_pois_tve$b[, 2])
@@ -433,6 +407,7 @@ ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
 ```{r}
 #| label: fig-tvc-poisson-posterior-predictive
 #| fig-cap: Posterior check (just based on a sub-sample of 50 draws, so take with a grain of salt), constant effect.
+#| eval: false
 dat_pred <- dat_index |>
   mutate(y = 28, e = 0)
 dat_pred_splt <- survSplit(
@@ -512,6 +487,8 @@ vax_dat |>
 ```{r}
 #| label: fig-tve-poisson-posterior-predictive
 #| fig-cap: Posterior check (just based on a sub-sample of 50 draws), time-varying effect.
+#| eval: false
+#| include: false
 dat_pred <- dat_index |>
   mutate(y = 28, e = 0)
 dat_pred_splt <- survSplit(
@@ -765,22 +742,47 @@ ggplot(b_dat, aes(xdist = posterior, y = int)) +
 ```
 
 ```{r}
-#| label: fig-tve-logistic-treatment-effect
+#| label: fig-tvc-logistic-treatment-effect
 #| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
-b_dat <- tibble(
-  int = rep(rownames(drw_tve$b), times = 3),
-  timing = rep(c(-14, 0, 7), each = nrow(drw_tve$b)),
-  posterior = c(exp(drw_tve$b))
+lam0 <- drw$lambda
+lam1 <- rfun(plogis)(rfun(qlogis)(drw$lambda) + b_des[, 1] * drw$b[1])
+lam2 <- rfun(plogis)(rfun(qlogis)(drw$lambda) + b_des[, 2] * drw$b[2])
+lam3 <- rfun(plogis)(rfun(qlogis)(drw$lambda) + b_des[, 3] * drw$b[3])
+haz_dat <- tibble(
+  int = fct_inorder(rep(rownames(drw$logit_lambda), times = ncol(lam0) * 4)),
+  tstart = rep(brks[-length(brks)], times = ncol(lam0) * 4),
+  tstop = rep(brks[-1], times = ncol(lam0) * 4),
+  len = tstop - tstart,
+  age = rep(rep(c(2, 4, 6, 12, 18, 48), each = nrow(lam0)), times = 4),
+  tim = factor(rep(c("None", "-14", "0", "7"), each = nrow(lam0) * ncol(lam0)), levels = c("None", "-14", "0", "7")),
+  haz = c(lam0, lam1, lam2, lam3)
 ) |>
+  arrange(int) |>
   mutate(
-    mn = mean(posterior),
-    sd = sd(posterior),
-    median = median(posterior),
-    lo = quantile2(posterior, 0.025),
-    hi = quantile2(posterior, 0.975),
-    pr = Pr(posterior > 1)
+    vax = 1 - cumprod(1 - haz),
+    .by = c(age, tim)
+  ) |>
+  mutate(
+    dif = vax - vax[1],
+    .by = c(age, int)
   )
 
+ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
+  facet_wrap(~age) +
+  stat_pointinterval(
+    aes(colour = tim),
+    point_size = 1.5,
+    position = position_dodge(width = 0.5)
+  ) +
+  scale_color_colorblind() +
+  labs(x = "Day interval", y = "Difference in proportion") +
+  ylim(-0.025, 0.15) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+#| label: fig-tve-logistic-treatment-effect
+#| fig-cap: Difference in proportion (relative to no message) vaccinated by end of interval, by message timing.
 lam0 <- drw_tve$lambda
 lam1 <- rfun(plogis)(rfun(qlogis)(drw_tve$lambda) + b_des[, 1] * drw_tve$b[, 1])
 lam2 <- rfun(plogis)(rfun(qlogis)(drw_tve$lambda) + b_des[, 2] * drw_tve$b[, 2])

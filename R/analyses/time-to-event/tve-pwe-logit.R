@@ -27,6 +27,7 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 # Data preperation ----
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+
 dat_index <- dat_all |>
   filter(vax_index) |>
   filter(row_number() == 1, .by = parent_id) |>
@@ -46,7 +47,7 @@ dat_index <- dat_all |>
   )
 
 # Further discretise
-brks <- c(-15, -8, -1, 0, 1, 6, 7, 13, 20, 28)
+brks <- c(-15, -8, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 20, 28)
 d_brks <- diff(brks)
 
 datsplt <- survSplit(
