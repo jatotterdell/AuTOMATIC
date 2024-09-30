@@ -47,7 +47,7 @@ dat_index <- dat_all |>
   )
 
 # Further discretise
-brks <- c(-15, -8, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 20, 28)
+brks <- c(-15, -8, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 28)
 d_brks <- diff(brks)
 
 datsplt <- survSplit(
