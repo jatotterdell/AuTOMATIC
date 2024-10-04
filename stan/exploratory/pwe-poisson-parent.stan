@@ -21,7 +21,6 @@ data {
 parameters {
   array[J] vector<multiplier=5>[A] log_lambda;
   vector[K] b_raw;
-  vector[M_site] gamma_site;
   vector[M_epoch - 1] epsilon_epoch;
   real<lower=0> tau_epoch;
   real<lower=0> tau_site;
