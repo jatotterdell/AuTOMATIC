@@ -29,7 +29,7 @@ parameters {
   real<lower=0> tau_site;
   vector<multiplier=tau_site>[M_site] gamma_site;
   real<lower=0> tau_parent;
-  vector<multiplier=tau_parent>[M_site] gamma_parent;
+  vector<multiplier=tau_parent>[M_parent] gamma_parent;
   real<lower=0> tau_epoch;
 }
 transformed parameters {
@@ -45,10 +45,9 @@ transformed parameters {
 }
 model {
   // Linear predictor
-  vector[N] eta;
+  vector[N] eta = gamma_site[site] + gamma_epoch[epoch] + gamma_parent[parent];
   for (n in 1 : N) {
-    eta[n] = logit_lambda[interval[n], 2] + X[n] * b[interval[n]]
-             + gamma_site[site[n]] + gamma_epoch[epoch[n]] + gamma_parent[parent[n]];
+    eta[n] += logit_lambda[interval[n], 2] + X[n] * b[interval[n]];
     if(age[n] != 2) {
       eta[n] += logit_lambda[interval[n], age[n]];
     }
@@ -67,7 +66,5 @@ model {
             + exponential_lpdf(tau_epoch | 1);
   
   // Likelihood
-  for (n in 1 : N) {
-    target += bernoulli_logit_lpmf(v[n] | eta[n]);
-  }
+  target += bernoulli_logit_lpmf(v | eta);
 }
