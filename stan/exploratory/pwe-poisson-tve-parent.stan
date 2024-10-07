@@ -20,7 +20,7 @@ data {
   array[J] vector[K] b_des; // time-varying design
 }
 parameters {
-  array[J] vector<lower=0>[A] log_lambda;
+  array[J] vector<multiplier=5>[A] log_lambda;
   array[J] vector[K] b_raw;
   vector[M_epoch - 1] epsilon_epoch;
   real<lower=0> tau_epoch;
