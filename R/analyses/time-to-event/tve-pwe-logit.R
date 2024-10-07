@@ -134,7 +134,7 @@ sfit <- smod$sample(
   iter_warmup = 500,
   iter_sampling = 625,
   refresh = 10,
-  adapt_delta = 0.9,
+  adapt_delta = 0.95,
   seed = 27191,
   output_dir = out_dir,
   output_basename = "poisson"
