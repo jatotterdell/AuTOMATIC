@@ -675,14 +675,14 @@ p_cf <- d_cf |>
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
- ggsave(
+ggsave(
   file.path(out_figs, "vax-ontime-cf-difference-all-index.pdf"),
   p_cf,
   device = cairo_pdf,
   dpi = 144,
   height = 2,
   width = 4
-) 
+)
 
 p_cf
 ```
@@ -861,7 +861,7 @@ p_arm <- bind_cols(
   scale_x_log10(n.breaks = 6) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
- ggsave(
+ggsave(
   file.path(out_figs, "vax-ontime-odds-arm-index-all-age-varying.pdf"),
   p_arm,
   device = cairo_pdf,
@@ -981,7 +981,7 @@ p_cf <- dat_log_cf |>
   scale_y_discrete(limits = rev) +
   theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
 
- ggsave(
+ggsave(
   file.path(out_figs, "vax-ontime-cf-difference-index-all-age-varying.pdf"),
   p_cf,
   device = cairo_pdf,
@@ -1285,9 +1285,10 @@ pdat <- arm_labels[-1, ] |>
   mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
   mutate(
     model = factor(
-      model, 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+      model,
+      c("0", "3", "4", "5", "2"),
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+    )
   )
 
 fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
@@ -1370,27 +1371,30 @@ p_age <- tibble(
   posterior = exp(c(drws$lor_age, drws2$lor_age, drws3$lor_age, drws4$lor_age, drws5$lor_age)),
   age = factor(rep(c(2, 4, 6, 12, 18, 48), times = 5)),
   model = factor(
-      rep(c(0, 2, 3, 4, 5), each = 6), 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+    rep(c(0, 2, 3, 4, 5), each = 6),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
 )
 
 p_clinic <- tibble(
   posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
   clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
   model = factor(
-      rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)), 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+    rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
 )
 
 p_epoch <- tibble(
   posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
   epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
   model = factor(
-      rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)), 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+    rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
 )
 
 fig_age <- ggplot(p_age, aes(y = age, xdist = posterior)) +
@@ -1529,9 +1533,10 @@ pdat <- arm_labels[-1, ] |>
   mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
   mutate(
     model = factor(
-      model, 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+      model,
+      c("0", "3", "4", "5", "2"),
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+    )
   )
 
 fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
@@ -1614,27 +1619,30 @@ p_age <- tibble(
   posterior = exp(c(drws$lor_age, drws2$lor_age, drws3$lor_age, drws4$lor_age, drws5$lor_age)),
   age = factor(rep(c(2, 4, 6, 12, 18, 48), times = 5)),
   model = factor(
-      rep(c(0, 2, 3, 4, 5), each = 6), 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+    rep(c(0, 2, 3, 4, 5), each = 6),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
 )
 
 p_clinic <- tibble(
   posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
   clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
   model = factor(
-      rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)), 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+    rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
 )
 
 p_epoch <- tibble(
   posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
   epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
   model = factor(
-      rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)), 
-      c("0", "3", "4", "5", "2"), 
-      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+    rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
 )
 
 fig_age <- ggplot(p_age, aes(y = age, xdist = posterior)) +
@@ -1691,6 +1699,234 @@ print(
   simplify = FALSE,
   digits = 2
 )
+```
+
+# All Age-varying Models
+
+## All SMS eligible vaccinations
+
+```{r}
+#| label: model-all-age-varying
+#| code-summary: Load model results and prepare table
+
+add_draw_lor <- function(x, d) {
+  x$eta <- d$Xdes %*% t(x$beta_trt)
+  x$lor <- x$eta[-1, ] - x$eta[1, ]
+  return(x)
+}
+
+fit <- readRDS(file.path(out_mods, "primary-model-all-index-age.rds"))
+fdat <- readRDS(file.path(out_mods, "primary-model-all-index-age-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit)
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens2.rds"))
+fdat2 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens2-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit2)
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens3.rds"))
+fdat3 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens3-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit3)
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens4.rds"))
+fdat4 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens4-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit4)
+
+fit5 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens5.rds"))
+fdat5 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens5-data.rds"))
+drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit5)
+
+drws <- add_draw_lor(drws, fdat)
+drws2 <- add_draw_lor(drws2, fdat2)
+drws3 <- add_draw_lor(drws3, fdat3)
+drws4 <- add_draw_lor(drws4, fdat4)
+drws5 <- add_draw_lor(drws5, fdat5)
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  expand_grid(age = c(2, 4, 6, 12, 18, 48)) |>
+  mutate(
+    or_0 = c(t(drws$lor)),
+    or_2 = c(t(drws2$lor)),
+    or_3 = c(t(drws3$lor)),
+    or_4 = c(t(drws4$lor)),
+    or_5 = c(t(drws5$lor))
+  ) |>
+  pivot_longer(or_0:or_5, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model,
+      c("0", "3", "4", "5", "2"),
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+    )
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  facet_wrap(~age) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab_sub <- pdat |>
+  filter(model == "Shared") |>
+  filter(row_number() == 1, .by = age) |>
+  transmute(
+    model,
+    age,
+    tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile2(or, 0.025),
+    hi = quantile2(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab_dat <- pdat |>
+  filter(model != "Shared") |>
+  filter(!(model == "Timing only" & frm_fac != "Neutral")) |>
+  filter(!(model == "Framing only" & tim_fac != "-14 days")) |>
+  transmute(
+    model, age, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(age, `med_Shared`)
+
+make_sub_table <- function(td) {
+  td |>
+  select(-age) |>
+  gt(groupname_col = "tim_fac") |>
+    fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+    fmt_number(starts_with("pr"), decimals = 2) |>
+    sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+    cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+    cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+    cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+    cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+    cols_merge(19:21, pattern = "<<{1} ({2}, {3})>>") |>
+    cols_label(frm_fac = "") |>
+    cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+    cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+    cols_align(2, align = "right") |>
+    tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+    tab_spanner(ends_with("interaction"), label = "No interaction") |>
+    tab_spanner(ends_with("Timing only"), label = "Timing only") |>
+    tab_spanner(ends_with("Framing only"), label = "Framing only") |>
+    tab_spanner(ends_with("Shared"), label = "Shared") |>
+    tab_options(table.font.size = "10px") |>
+    opt_vertical_padding(scale = 0.25) |>
+    tab_style(
+      style = cell_text(style = "italic"),
+      location = cells_row_groups()
+    ) |>
+    tab_style(
+      style = list(cell_text(weight = "bold")),
+      location = list(cells_column_spanners(), cells_column_labels())
+    )
+}
+```
+
+::: {.panel-tabset}
+
+## 2-month
+
+```{r}
+make_sub_table(filter(tab_dat, age == 2))
+```
+
+## 4-month
+
+```{r}
+make_sub_table(filter(tab_dat, age == 4))
+```
+
+## 6-month
+
+```{r}
+make_sub_table(filter(tab_dat, age == 6))
+```
+
+## 12-month
+
+```{r}
+make_sub_table(filter(tab_dat, age == 12))
+```
+
+## 18-month
+
+```{r}
+make_sub_table(filter(tab_dat, age == 18))
+```
+
+## 48-month
+
+```{r}
+make_sub_table(filter(tab_dat, age == 48))
+```
+
+:::
+
+```{r}
+#| label: fig-model-covariates-all-age-varying
+#| code-summary: Prepare figure
+#| fig-height: 8
+#| fig-cap: Posterior conditional odds ratio by other covariates and model.
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
+  clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
+  epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (4 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+"
+
+fig_epoch + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
 ```
 
 # Session {.appendix}
