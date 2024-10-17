@@ -321,3 +321,36 @@ sfit_tve <- smod_tve$sample(
   output_dir = out_dir_tve,
   output_basename = "tve-poisson-all"
 )
+
+# Discrete-time logistic-hazard ----
+## No time-varying effect
+smod_lh <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard-parent.stan"))
+out_dir_lh <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "logistic-parent")
+dir.create(out_dir_lh, recursive = TRUE, showWarnings = FALSE)
+sfit_lh <- smod_lh$sample(
+  data = sdat,
+  chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  refresh = 10,
+  adapt_delta = 0.95,
+  seed = 27191,
+  output_dir = out_dir_lh,
+  output_basename = "logistic-parent"
+)
+
+## Time-varying effect
+smod_lh_tve <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard-tve-parent.stan"))
+out_dir_tve <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "tve-logistic-parent")
+dir.create(out_dir_tve, recursive = TRUE, showWarnings = FALSE)
+sfit_lh_tve <- smod_lh_tve$sample(
+  data = sdat,
+  chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  refresh = 10,
+  adapt_delta = 0.95,
+  seed = 27191,
+  output_dir = out_dir_tve,
+  output_basename = "tve-logistic-parent"
+)
