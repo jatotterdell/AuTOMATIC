@@ -1,0 +1,380 @@
+---
+title: Exploratory Analyses
+order: 3
+---
+
+```{r}
+#| label: setup
+#| code-summary: Session setup
+library(tidyverse)
+library(qs)
+
+# Models
+library(HRW)
+library(cmdstanr)
+library(posterior)
+
+# Figures
+library(paletteer)
+library(bayesplot)
+library(ggdist)
+library(patchwork)
+library(ggh4x)
+library(ggrepel)
+
+# Tables
+library(gt)
+
+options(mc.cores = 4)
+readRenviron(".env")
+refit_model <- FALSE # Model fit is time consuming, don't run unless necessary.
+
+out_figs <- file.path("out", "primary", "figures")
+out_tabs <- file.path("out", "primary", "tables")
+out_mods <- file.path("out", "primary", "models")
+
+if (!dir.exists(out_figs)) dir.create(out_figs)
+if (!dir.exists(out_tabs)) dir.create(out_tabs)
+if (!dir.exists(out_mods)) dir.create(out_mods)
+
+ff <- "Libertinus Serif"
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = ff
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+
+# Functions ----
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+```
+
+
+```{r}
+#| label: data
+#| code-summary: Data
+dat_raw <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
+  arrange(date_vax_due)
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+
+dat <- dat_all |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    parent = as.numeric(fct_inorder(parent_id)),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 41, 41, epoch))
+
+clinic_label <- dat |>
+  select(clinic, clinic_id) |>
+  distinct() |>
+  arrange(clinic) |>
+  rename(clinic_lab = clinic_id)
+
+age_label <- dat |>
+  select(agegrp, age) |>
+  distinct() |>
+  arrange(age) |>
+  rename(age_lab = age) |>
+  mutate(age_lab = fct_inorder(paste0(age_lab, "m")))
+
+epoch_label <- dat |>
+  select(epoch, date_vax_due) |>
+  mutate(date_vaccine_due = as_date(date_vax_due)) |>
+  summarise(min_date = min(date_vax_due), max_date = max(date_vax_due), .by = epoch) |>
+  arrange(epoch) |>
+  unite("epoch_lab", min_date, max_date, sep = " - ")
+
+tte_seq <- seq(-28, 28, 1)
+tte_seq_id <- expand_grid(id = dat$id, time = tte_seq)
+tte_limit <- 28
+tte_int <- c(-14, 0, 7)
+timings <- data.frame(
+  Timing = c("-14 days", "0 days", "7 days"),
+  day = c(-14, 0, 7)
+)
+dat_tte <- dat |>
+  select(id, arm, control, framing, timing, agegrp, clinic, epoch, parent, vax_rec_ot, tt_sms_snd_vax, tt_vax_cens) |>
+  mutate(
+    age = agegrp,
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(tte_seq_id, by = "id") |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    arm_active_snd = case_when(
+      is.na(tt_sms_snd_vax) ~ 0,
+      time >= tt_sms_snd_vax ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event,
+    time_sc = time / 28,
+    arm_tv = arm * arm_active,
+    arm_tv_snd = arm * arm_active_snd
+  )
+
+# tte_seq_ex <- seq(-28, 140, 1)
+# tte_seq_ex_id <- expand_grid(id = dat$id, time = tte_seq_ex)
+# tte_limit_ex <- 140
+# dat_tte_ex <- dat |>
+#   select(id, arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot, tt_vax_cens) |>
+#   mutate(
+#     age = agegrp,
+#     event = case_when(
+#       agegrp %in% 1:2 ~ vax_rec_ot,
+#       TRUE ~ if_else(is.na(tt_vax_cens) | tt_vax_cens > tte_limit_ex, 0, 1)
+#     ),
+#     ttec = if_else(is.na(tt_vax_cens), tte_limit_ex, pmin(tt_vax_cens, tte_limit_ex))
+#   ) |>
+#   right_join(tte_seq_ex_id, by = "id") |>
+#   filter(time <= ttec) |>
+#   mutate(
+#     arm_active = case_when(
+#       arm == 0 ~ 0,
+#       arm %in% 1:4 & time >= -14 ~ 1,
+#       arm %in% 5:8 & time >= 0 ~ 1,
+#       arm %in% 9:12 & time >= 7 ~ 1,
+#       TRUE ~ 0
+#     ),
+#     y = as.integer(ttec == time) * event
+#   ) |>
+#   group_by(arm, arm_active, age, control, framing, timing, clinic, epoch, time) |>
+#   summarise(n = n(), y = sum(y), .groups = "drop") |>
+#   filter(
+#     !(age %in% 1:2 & time > 28)
+#   )
+```
+
+# Time to event
+
+```{r}
+library(splines2)
+library(lme4)
+library(mgcv)
+library(brms)
+
+options(brms.backend = "cmdstanr")
+
+tmp_dat <- dat_tte |>
+  filter(time >= -14, age == 2) |>
+  mutate(
+    arm_tv = factor(arm_tv), 
+    arm = factor(arm), 
+    arm_tv_snd = factor(arm_tv_snd),
+    tim_tv = factor(timing * arm_active_snd)
+  )
+
+pr <- c(
+  prior(normal(0, 10), class = "Intercept"),
+  prior(normal(0, 5), class = "b"),
+  prior(normal(0, 10), class = "b", coef = "stime_sc_1"),
+  prior(exponential(1), class = "sd")
+)
+
+fit <- brm(
+  y ~ s(time_sc) + arm + (1 | clinic), 
+  data = tmp_dat,
+  family = bernoulli(),
+  iter = 500,
+  prior = pr,
+  algorithm = "laplace"
+)
+fit_tv <- brm(
+  y ~ s(time_sc) + arm_tv_snd + (1 | clinic), 
+  data = tmp_dat,
+  family = bernoulli(),
+  iter = 500,
+  draws = 1000,
+  prior = pr,
+  algorithm = "laplace"
+)
+fit_tv <- brm(
+  y ~ s(time_sc) + tim_tv + (1 | clinic), 
+  data = tmp_dat,
+  family = bernoulli(),
+  iter = 500,
+  draws = 1000,
+  prior = pr,
+  algorithm = "laplace"
+)
+
+fit <- tmp_dat |>
+  gamm(y ~ s(time_sc) + arm, random = list(clinic = ~ 1), data = _, family = binomial())
+fit_tv <- tmp_dat |>
+  gamm(y ~ s(time_sc) + arm_tv_snd, random = list(clinic = ~ 1), data = _, family = binomial())
+
+arm_id <- 9:12
+
+p1 <- tmp_dat |>
+  summarise(n = n(), y = sum(y), haz = y / n, .by = c(arm, time)) |>
+  filter(arm %in% c(0, arm_id)) |>
+  ggplot(aes(time,haz)) +
+  geom_step(aes(colour = arm)) +
+  scale_y_continuous(limit = c(0, 0.15))
+p2 <- tmp_dat |>
+  summarise(n = n(), y = sum(y), haz = y / n, .by = c(arm_tv, time)) |>
+  filter(arm_tv %in% c(0, arm_id)) |>
+  ggplot(aes(time,haz)) +
+  geom_step(aes(colour = arm_tv)) +
+  scale_y_continuous(limit = c(0, 0.15))
+
+p1 | p2
+
+
+dat_tte |>
+  filter(arm == 0 & between(time, -14, -1), age == 2) |>
+  summarise(n = sum(n), y = sum(y), haz = y / n, .by = time) |>
+  mutate(surv = cumprod(1 - haz))
+dat_tte |>
+  filter(arm > 4 & between(time, -14, -1), age == 2) |>
+  summarise(n = sum(n), y = sum(y), haz = y / n, .by = time) |>
+  mutate(surv = cumprod(1 - haz))
+
+dat_tte |>
+  filter(arm == 0 & between(time, 0, 6), age == 2) |>
+  summarise(n = sum(n), y = sum(y), haz = y / n, .by = time) |>
+  mutate(surv = cumprod(1 - haz))
+dat_tte |>
+  filter(arm > 8 & between(time, 0, 6), age == 2) |>
+  summarise(n = sum(n), y = sum(y), haz = y / n, .by = time) |>
+  mutate(surv = cumprod(1 - haz))
+
+d1 <- dat_tte |>
+  filter(time >= -14, age == 2) |>
+  mutate(arm_by_active = arm * arm_active) |>
+  filter(arm_by_active == 0) |>
+  summarise(n = sum(n), y = sum(y), haz = y / n, .by = c(arm_by_active, time)) |>
+  mutate(surv = cumprod(1 - haz), vax = 1 - surv, loghaz = qlogis(haz), .by = arm_by_active) |>
+  filter(between(time, -14, 28)) |>
+  mutate(group = "Time-varying")
+
+d2 <- dat_tte |>
+  filter(arm == 0, time >= -14, age == 2) |>
+  summarise(n = sum(n), y = sum(y), haz = y / n, .by = c(arm, time)) |>
+  mutate(surv = cumprod(1 - haz), vax = 1 - surv, loghaz = qlogis(haz), .by = arm) |>
+  filter(between(time, -14, 28)) |>
+  mutate(group = "Fixed")
+
+bind_rows(d1, d2) |>
+  select(-arm, -arm_by_active) |>
+  pivot_longer(haz:loghaz, names_to = "measure") |>
+  ggplot(aes(time, value)) +
+  facet_wrap( ~ measure, scales = "free_y") +
+  geom_step(aes(colour = group))
+```
+
+
+# Contemporaneous with control
+
+```{r}
+#| eval: false
+library(lme4)
+library(brms)
+library(marginaleffects)
+
+sub_dat <- dat |> 
+  filter(rand_list_id %in% 1:3, vax_index) |>
+  mutate(age_fac = relevel(factor(age), ref = "12"), trt = factor(1 - ctrl), cohort = factor(rand_list_id))
+pr <- c(
+  prior(normal(0, 2.5), class = "Intercept"),
+  prior(normal(0, 1), class = "b")
+)
+
+fit0b <- brm(
+  vax_rec_ot ~ trt + age_fac + (1 | clinic_id), 
+  data = sub_dat, 
+  family = bernoulli(), 
+  prior = pr,
+  backend = "cmdstanr",
+  iter = 1000
+)
+fit2b <- brm(
+  vax_rec_ot ~ arm_fac + age_fac + (1 | clinic_id), 
+  data = sub_dat, 
+  family = bernoulli(), 
+  prior = pr,
+  backend = "cmdstanr",
+  iter = 2000
+)
+
+sub_dat |>
+  add_predicted_rvars(fit2b) |>
+  summarise(m = rvar_mean(.prediction), .by = trt) |>
+  mutate(d = m - m[1]) |>
+  mutate(Pr(d > 0))
+sub_dat |>
+  add_epred_rvars(fit2b) |>
+  summarise(m = rvar_mean(.epred), .by = trt) |>
+  mutate(d = m - m[1]) |>
+  mutate(Pr(d > 0))
+sub_dat |>
+  add_epred_rvars(fit2b) |>
+  summarise(m = rvar_mean(.epred), .by = arm_fac) |>
+  mutate(d = m - m[1]) |>
+  mutate(pr = Pr(d > 0)) |>
+  arrange(arm_fac) |>
+  mutate(pr_flag = pr > 0.99)
+
+avg_predictions(fit2b, by = "trt", hypothesis = "b2 = b1")
+
+fit0 <- glmer(vax_rec_ot ~ trt + age_fac + (1 | clinic_id), data = sub_dat, family = binomial())
+fit1 <- glmer(vax_rec_ot ~ trt * age_fac + (1 | clinic_id), data = sub_dat, family = binomial())
+fit2 <- glmer(vax_rec_ot ~ arm_fac + age_fac + (1 | clinic_id), data = sub_dat, family = binomial())
+fit3 <- glmer(vax_rec_ot ~ arm_fac * age_fac + (1 | clinic_id), data = sub_dat, family = binomial())
+
+p0 <- predict(fit, type = "response", newdata = sub_dat |> mutate(trt == "0"))
+p1 <- predict(fit, type = "response", newdata = sub_dat |> mutate(trt == "1"))
+
+avg_comparisons(fit0, variable = "trt", by = "age_fac", comparison = "lnor", re.form = NA)
+avg_comparisons(fit1, variable = "trt", by = "age_fac", comparison = "lnor", re.form = NA)
+
+avg_comparisons(fit0, variable = "trt", by = "age_fac", re.form = NA)
+avg_comparisons(fit1, variable = "trt", by = "age_fac", re.form = NA)
+
+avg_comparisons(fit0, variable = "trt", re.form = NA)
+avg_comparisons(fit1, variable = "trt", re.form = NA)
+avg_comparisons(fit2, variable = "arm_fac", re.form = NA)
+
+avg_comparisons(fit0, variable = "trt", newdata = datagrid(age_fac = levels(sub_dat$age_fac)), re.form = NA)
+avg_comparisons(fit1, variable = "trt", newdata = datagrid(age_fac = levels(sub_dat$age_fac)), re.form = NA)
+avg_comparisons(fit2, variable = "arm_fac", newdata = datagrid(age_fac = levels(sub_dat$age_fac)), re.form = NA)
+```
+
+```{r}
+#| eval: false
+sub_dat <- dat |> 
+  filter(rand_list_id %in% 1:3) |>
+  mutate(age_fac = factor(age), trt = factor(1 - ctrl))
+
+fit0 <- glmer(vax_rec_ot ~ trt + age_fac + (1 | clinic_id) + (1 | parent), data = sub_dat, family = binomial())
+fit1 <- glmer(vax_rec_ot ~ trt * age_fac + (1 | clinic_id) + (1 | parent), data = sub_dat, family = binomial())
+
+avg_comparisons(fit0, variable = "trt", by = "age_fac", comparison = "lnor", re.form = NA)
+avg_comparisons(fit1, variable = "trt", by = "age_fac", comparison = "lnor", re.form = NA)
+
+avg_comparisons(fit0, variable = "trt", re.form = NA)
+avg_comparisons(fit1, variable = "trt", re.form = NA)
+
+avg_comparisons(fit0, variable = "trt", newdata = datagrid(age_fac = levels(sub_dat$age_fac)), re.form = NA)
+avg_comparisons(fit1, variable = "trt", newdata = datagrid(age_fac = levels(sub_dat$age_fac)), re.form = NA)
+```

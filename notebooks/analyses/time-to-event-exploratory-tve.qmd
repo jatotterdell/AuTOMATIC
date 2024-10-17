@@ -13,7 +13,7 @@ Therefore, there is some interest in estimating time-varying effects of the mess
 
 One obstacle is the computational demand of the pre-specified logistic-hazard model which is already burdensome to estimate. To overcome this, I've just aggregated over days to reduce computation to a degree. I've also used continuous-time piecewise-constant hazard model which is a bit quicker to sample than discrete-time logistic-hazard.
 
-## Model Time-varying Effect
+# Model Time-varying Effect
 
 Let $d^\star$ denote the day a message is sent. We could consider:
 
@@ -27,11 +27,13 @@ Option 1. seems implausible, e.g. a message sent on day -14 would have a greater
 
 In what follows, for simplicity, framing is ignored altogether, and only message timing is considered.
 
-## Modelling
+# Modelling
 
-### Continuous-time piece-wise constant hazard
+## Continuous-time piece-wise constant hazard
 
-### Discrete-time logistic hazard
+## Discrete-time logistic hazard
+
+# Index vaccinations
 
 ```{r}
 #| label: setup
@@ -638,6 +640,17 @@ fit_tve$summary(c("logit_lambda", "b", "gamma_site", "gamma_epoch", "tau_site", 
 ```{r}
 #| label: fig-tvc-logistic-reference-hazard
 #| fig-cap: Hazard and predicted cumulative vaccinations by age and day.
+make_lambda_tibble <- function(lambda, brks) {
+  tibble(
+    age = rep(c(2, 4, 6, 12, 18, 48), each = nrow(lambda)),
+    int = fct_inorder(rep(rownames(lambda), times = 6)),
+    tstart = rep(brks[-length(brks)], times = 6),
+    tstop = rep(brks[-1], times = 6),
+    len = tstop - tstart,
+    haz = c(lambda)
+  )
+}
+
 lam_dat <- make_lambda_tibble(drw$lambda, brks) |>
   mutate(vax = 1 - cumprod(1 - haz), .by = age)
 
@@ -819,7 +832,7 @@ ggplot(filter(haz_dat, tim != "None"), aes(int, ydist = dif)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
-# All eligible vaccinations
+# All SMS eligible vaccinations
 
 ```{r}
 dat_all <- dat_all |>

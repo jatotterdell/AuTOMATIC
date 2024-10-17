@@ -25,6 +25,7 @@ library(ggdist)
 library(gt)
 library(patchwork)
 library(ggh4x)
+library(ggthemes)
 
 options(mc.cores = 4)
 readRenviron(".env")
@@ -1599,4 +1600,175 @@ p <- age_haz_ref_p |>
   labs(x = "Posterior difference relative to no SMS")
 
 p
+```
+
+# All models
+
+```{r}
+#| label: models-all
+
+fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index.rds"))
+dd <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
+drws$eta <- drop(drws$beta_trt)
+rm(fit)
+
+fit2 <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-shared.rds"))
+dd2 <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-shared-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
+drws2$eta <- drop(drws2$beta_trt)
+rm(fit2)
+
+fit3 <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-no-interaction.rds"))
+dd3 <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-no-interaction-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
+drws3$eta <- drop(unique(do.call(rbind, dd3$Xdes))[-1, ] %*% drws3$beta_trt)
+rm(fit3)
+
+fit4 <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-shared-framing.rds"))
+dd4 <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-shared-framing-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
+drws4$eta <- drop(drws4$beta_trt)
+rm(fit4)
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  mutate(
+    or_0 = drws$eta,
+    or_2 = rep(drws2$eta, 12),
+    or_3 = drws3$eta,
+    or_4 = rep(drws4$eta, each = 4)
+  ) |>
+  pivot_longer(or_0:or_4, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model, 
+      c("0", "3", "4", "5", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared"))
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab_sub <- pdat |>
+  filter(model == "Shared") |>
+  filter(row_number() == 1) |>
+  transmute(
+    model,
+    tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile(or, 0.025),
+    hi = quantile(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab <- pdat |>
+  filter(model != "Shared") |>
+  filter(!(model == "Timing only" & frm_fac != "Neutral")) |>
+  filter(!(model == "Framing only" & tim_fac != "-14 days")) |>
+  transmute(
+    model, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(`med_Shared`) |>
+  gt(groupname_col = "tim_fac") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+  cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+  # cols_merge(19:21, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(frm_fac = "") |>
+  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_align(2, align = "right") |>
+  tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+  tab_spanner(ends_with("interaction"), label = "No interaction") |>
+  tab_spanner(ends_with("Timing only"), label = "Timing only") |>
+  tab_spanner(ends_with("Framing only"), label = "Framing only") |>
+  tab_spanner(ends_with("Shared"), label = "Shared") |>
+  tab_options(table.font.size = "10px") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  )
+```
+
+```{r}
+#| label: fig-model-treatment
+#| tbl-cap: Posterior conditional odds ratio by message and model.
+fig
+```
+
+```{r}
+#| label: tbl-model-treatment
+#| tbl-cap: Posterior conditional odds ratio by message and model.
+tab
+```
+
+```{r}
+#| label: fig-cc-model-covariates
+#| fig-height: 8
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic)),
+  clinic = fct_inorder(rep(as.character(1:max(dd$clinic)), times = 4)),
+  model = factor(
+      rep(c(0, 2, 3, 4), each = max(dd$clinic)), 
+      c("0", "3", "4", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Shared"))
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch)),
+  epoch = factor(rep(1:length(drws$gamma_epoch), times = 4)),
+  model = factor(
+      rep(c(0, 2, 3, 4), each = length(drws$gamma_epoch)), 
+      c("0", "3", "4", "2"), 
+      labels = c("Full", "No interaction", "Timing only", "Shared"))
+)
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (4 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+"
+
+fig_epoch + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
 ```
