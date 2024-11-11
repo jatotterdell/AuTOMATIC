@@ -43,6 +43,7 @@ dat_rand_lists <- dplyr::tibble(
 
 # Data ----
 dat_trans <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-transformed.qs"))
+dat_rand <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-all.qs"))
 dat_rand_dates <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-dates.qs")) |>
   select(-randomisation_outcome)
 # dat_rand_lists <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-list-dates.qs"))
@@ -75,7 +76,8 @@ dat_analysis <- left_join(
 dat_analysis <- dat_analysis |>
   mutate(vax_first_child = date_vax_due == min(date_vax_due), .by = c(child_id)) |>
   mutate(vax_first_parent = date_vax_due == min(date_vax_due), .by = c(parent_id)) |>
-  mutate(vax_first = vax_first_parent & vax_first_child)
+  mutate(vax_first = vax_first_parent & vax_first_child) |>
+  mutate(vax_first_rand = date_vax_due == min(date_vax_due), .by = c(rand_id))
 
 
 # Index vaccinations ----
@@ -107,6 +109,7 @@ dat_analysis <- left_join(
     filter(!((!is.na(tt_vax_cens) & tt_vax_cens < -14))) |>
     mutate(vax_index_child = date_vax_due == min(date_vax_due), .by = c(child_id)) |>
     mutate(vax_index_parent = date_vax_due == min(date_vax_due), .by = c(parent_id)) |>
+    mutate(vax_index_rand = date_vax_due == min(date_vax_due), .by = c(rand_id)) |>
     mutate(vax_index = vax_index_parent & vax_index_child) |>
     select(parent_id, child_id, age, starts_with("vax_index")),
   by = c("parent_id", "child_id", "age")

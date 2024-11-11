@@ -103,7 +103,7 @@ raw_data <- raw_data |>
   filter(parent_id != "96AEE34E1D8C4087C370A27702DFAB03CE4771CAE2D4C21517D58E1CA7866F0C") |>
   filter(parent_id != "0F32E5A69131A970B6BF86E5C2BC41B4ACE0FBECA8CF21578021100488E76168")
 
-# In some cases, a parent as distinct child ID's but upon investigation it seems likely
+# In some cases, a parent has distinct child ID's but upon investigation it seems likely
 # that it is actually the one child. Often, only one of the child ID's have multiple records.
 # This is messy territory, but I've made a decision to exclude some of these after manual checks.
 # This is pretty arbitrary however.

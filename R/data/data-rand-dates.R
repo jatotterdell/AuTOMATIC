@@ -50,6 +50,15 @@ get_randomisation_dates <- function(db) {
   ) |>
     as_tibble()
 
+  rand_record <- rand_record |>
+    mutate(
+      randomisationrecord_entry_id = if_else(
+        parent_id == "4A1710F9D65BD57BDED8B9FF15C6BC3A925A4EC50FD4FBA7F3D98D9F3357A1C0",
+        7908,
+        randomisationrecord_entry_id
+      )
+    )
+
   # Note for second parent's of an existing child
   # no randomisation is generated, instead it points
   # to the other parents allocation (randomisation_source == "C")
@@ -64,43 +73,28 @@ get_randomisation_dates <- function(db) {
   # New randomisations
   rand_new_record <- rand |>
     filter(!is.na(randomisation_outcome)) |>
-    select(parent_id, rand_date, randomisation_outcome, randomisation_source)
+    select(id, parent_id, child_id, rand_date, randomisation_outcome, randomisation_source) |>
+    rename(rand_id = id)
 
   # Existing randomisations (co-parent)
   rand_existing_record <- rand |>
     filter(randomisation_source == "C", is.na(randomisation_outcome)) |>
-    select(parent_id, rand_date, randomisation_source, randomisationrecord_entry_id) |>
-    distinct()
+    select(randomisationrecord_entry_id, parent_id, child_id, rand_date, randomisation_source) |>
+    distinct() |>
+    rename(rand_id = randomisationrecord_entry_id)
 
   rand_existing_record <- rand_existing_record |>
     left_join(
       select(rand, id, randomisation_outcome, parent_id) |>
         rename(coparent_id = parent_id),
-      join_by(randomisationrecord_entry_id == id)
-    ) |>
-    select(-randomisationrecord_entry_id)
+      join_by(rand_id == id)
+    )
 
   rand_records <- bind_rows(
     rand_new_record,
     rand_existing_record
-  )
-
-  # There is one record where we have a sequence:
-  # - parent_id: 4A1710F9D65BD57BDED8B9FF15C6BC3A925A4EC50FD4FBA7F3D98D9F3357A1C0
-  # - recordentry: 14451
-  # - recordentry: 7908
-  # - randomisation_outcome: 6
-  # I fix this manually here
-  # I don't really care about the outcomes though, just the randomisation dates
-  rand_records <- rand_records |>
-    mutate(
-      randomisation_outcome = if_else(
-        parent_id == "4A1710F9D65BD57BDED8B9FF15C6BC3A925A4EC50FD4FBA7F3D98D9F3357A1C0",
-        6,
-        randomisation_outcome
-      )
-    ) |>
-    arrange(rand_date)
+  ) |>
+    rename(child_rand_id = child_id)
   return(rand_records)
 }
 
@@ -112,7 +106,7 @@ get_randomisation_list_dates <- function(db) {
     as_tibble() |>
     # Filter out erroneous randomisation list
     filter(id != 19) |>
-    mutate(id = 1:n()) |>
+    mutate(id = seq_len(n())) |>
     rename(rand_list_id = id, rand_list_start = created_at) |>
     select(-is_active) |>
     mutate(rand_list_start = date(rand_list_start))
