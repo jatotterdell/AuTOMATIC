@@ -1,0 +1,1372 @@
+---
+title: Supplemental Information
+subtitle: |
+  ...title...
+---
+
+```{r}
+#| label: setup
+
+# Setup ----
+library(tidyverse)
+library(qs)
+
+# Models
+library(HRW)
+library(cmdstanr)
+library(posterior)
+library(loo)
+
+# Figures
+library(paletteer)
+library(bayesplot)
+library(ggdist)
+library(patchwork)
+library(ggh4x)
+library(ggrepel)
+library(ggthemes)
+
+# Tables
+library(gt)
+
+readRenviron(".env")
+
+options(mc.cores = 8)
+options(brms.backend = "cmdstanr")
+
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+
+out_mods <- file.path("out", "primary", "models")
+
+ff <- "TeX Gyre Pagella"
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = ff
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+```
+
+```{r}
+#| label: data
+dat_raw <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.qs"))
+dat_rnd <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-dates.qs"))
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
+  arrange(date_vax_due)
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+
+
+dat_rnd <- dat_all |>
+  select(parent_id) |>
+  distinct() |>
+  left_join(dat_rnd)
+dat_rnd <- left_join(
+  dat_rnd,
+  dat_rnd_lst,
+  join_by(closest(rand_date >= rand_list_start))
+) |>
+  arrange(rand_date)
+
+# SMS eligible vaccinations
+dat_all_eligible <- dat_all |>
+  filter(sms_eligible)
+# SMS ineligible
+dat_all_ineligible <- dat_all |>
+  filter(!sms_eligible)
+
+# SMS eligible index vaccinations
+dat_all_index_eligible <- dat_all_eligible |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id)
+
+# Altetnatively, in hindsight, should have been based on rand ID
+# dat_all_index_eligible <- dat_all |>
+#   filter(vax_index_rand) |>
+#   filter(row_number() == 1, .by = rand_id)
+```
+
+```{r}
+#| label: data-summaries
+#| include: false
+
+# Number of unique parent IDs: 10,002
+dat_all |>
+  count(parent_id) |>
+  nrow()
+
+# Number of parents "randomised" excluding coparents: 9,983
+dat_all |>
+  filter(is.na(coparent_id)) |>
+  count(parent_id) |>
+  nrow()
+
+# Number of children
+dat_all |>
+  count(child_id) |>
+  nrow()
+
+# Number of vaccinations
+nrow(dat_all)
+
+# Number ineligible
+nrow(dat_all_ineligible)
+
+# Age of ineligible
+dat_all_ineligible |>
+  summarise(n = n(), .by = age) |>
+  mutate(p = n / sum(n)) |>
+  arrange(age)
+
+# Number eligible
+nrow(dat_all_eligible)
+
+# Number index
+nrow(dat_all_index_eligible)
+
+# Age distribution, all SMS eligible vaccinations
+nrow(dat_all_eligible)
+dat_all_eligible |>
+  summarise(
+    n = n(),
+    .by = age
+  ) |>
+  mutate(p = 100 * n / sum(n)) |>
+  arrange(age)
+
+# Age distribution of index vaccinations
+dat_all_index_eligible |>
+  summarise(
+    n = n(),
+    .by = age
+  ) |>
+  mutate(p = 100 * n / sum(n)) |>
+  arrange(age)
+```
+
+# Statistical Models
+
+## 28-day vaccination
+
+The primary model for SMS eligible index vaccinations was a Bayesian logistic regression model for 28-day vaccination status estimating the effect of each message type adjusting for vaccination age, clinic, and calendar time. Message effect and vaccination age parameters were given weakly informative priors on the log-odds scale. Site effects were assumed to be Normally distributed with shared variance. Calendar time effects were grouped into 4-week bins and given a random-walk prior of order 1. The full specification was,
+
+$$
+\begin{aligned}
+Y_i &\sim \text{Bernoulli}(\pi_i) \\
+\pi_i &= \text{logit}^{-1}(\eta_i) \\
+\eta_i &= x_{\text{arm}_i}^\mathsf{T}\beta + w_{\text{age}_i}^\mathsf{T}\alpha + \gamma_{\text{clinic}_i} + \xi_{\text{epoch}_i} \\
+\beta_1 &\sim \text{Normal}(\text{logit}^{-1}(0.8), 2.5^2) \\
+\beta_2,\ldots,\beta_{13} &\sim \text{Normal}(0, 1) \\
+\alpha_1\,\ldots,\alpha_5 &\sim \text{Normal}(0, 2.5^2) \\
+\gamma_c | \tau &\sim \text{Normal}(0, \tau^2),\quad c=1,\ldots,C \\
+\xi_1 &= 0 \\
+\xi_e | \omega &\sim \text{Normal}(\xi_{e-1}, \omega^2),\quad e=2,\ldots,E \\
+\tau,\omega &\sim \text{Student-t}^+(3, 0, 1).
+\end{aligned}
+$$
+
+To extend the model to all SMS eligible vaccinations for participating parents, an additional hierarchical parent term was included in the linear predictor,
+
+$$
+\begin{aligned}
+\eta_i &= x_{\text{arm}_i}^\mathsf{T}\beta + w_{\text{age}_i}^\mathsf{T}\alpha + \gamma_{\text{clinic}_i} + \xi_{\text{epoch}_i} + \zeta_{\text{parent}_i} \\
+\zeta_p | \varrho &\sim \text{Normal}(0, \varrho^2),\quad p=1,\ldots,P \\
+\varrho &\sim \text{Student-t}^+(3, 0, 1).
+\end{aligned}
+$$
+
+For the primary model, the message design matrix, $X$, was saturated. Reduced design matrices were considered where: the interaction term between message timing and message framing was assumed to be zero, a model with only distinct timing effects assumed to apply to all content, a model with only distinct content effects assumed to apply across all timings, and a completely pooled model where all message type shared the same pooled effect.
+
+To allow for heterogeneity of effect with respect to vaccination age, each of the above models were extended to allow for age-specific message effects,
+
+$$
+\eta_i = x_{\text{arm}_i}^\mathsf{T}\beta_{\text{age}_i} + \gamma_{\text{clinic}_i} + \xi_{\text{epoch}_i}
+$$
+
+with all other model terms unchanged.
+
+## Days to vaccination
+
+The primary model for SMS eligible index vaccinations was a Bayesian discrete-time logistic-hazard model for day of vaccination receipt. The full specification was,
+
+$$
+\begin{aligned}
+\lambda_i(d) &= \Pr(D_i = d|D_i\geq d) \\
+&= \text{logit}^{-1}(\eta_{id}) \\
+\eta_{id} &= s_{\text{age}_i}(d) + x_{\text{arm}_i}(d)^\mathsf{T}\beta + \gamma_{\text{clinic}_i} + \xi_{\text{epoch}_i} \\
+\beta_1,\ldots,\beta_{12} &\sim \text{Normal}(0, 1) \\
+s_{\text{age}_i}(d) &= \alpha_{\text{age},0} + \alpha_{\text{age},1} + \textstyle{\sum}_{m=2}^M \alpha_{\text{age}, m}Z_{md} \\
+\alpha_{\text{age},0},\alpha_{\text{age},1} &\sim \text{Normal}(0, 2.5^2) \\
+\alpha_{\text{age}, m} | \varrho &\sim \text{Normal}(0, \varrho^2) \\
+\gamma_c | \tau &\sim \text{Normal}(0, \tau^2) \\
+\xi_1 &= 0 \\
+\xi_e | \omega &\sim \text{Normal}(\xi_{e-1}, \omega^2) \\
+\varrho, \tau,\omega &\sim \text{Student-t}^+(3, 0, 1)
+\end{aligned}
+$$
+
+where $X(d)$ was the saturated time-varying treatment design, and $Z$ was the penalised low-rank thin-plate spline design matrix.
+
+# Baseline and Descriptive Summaries
+
+::: {.landscape}
+
+```{r}
+#| label: fig-parent-allocations
+#| fig-cap: |
+#|    Proportion of newly encountered parents allocated to each message type by allocation cohort.
+#|    The start date for each set of allocation proportions is given along with the total number of parents randomised.
+#|    Vertical lines indicate target proportions under equal allocation without control group (1/12).
+#|    Highlighted panels indicate control arm availability.
+#| fig-height: 5
+#| fig-width: 8
+pdat <- dat_rnd |>
+  filter(randomisation_source == "N") |>
+  # mutate(rand_lab = fct_inorder(paste0(rand_list_id, ": ", rand_list_start))) |>
+  count(randomisation_outcome, rand_list_id, rand_list_start) |>
+  mutate(p = n / sum(n), .by = c(rand_list_id, rand_list_start)) |>
+  mutate(randomisation_outcome = as.character(randomisation_outcome)) |>
+  left_join(arm_labels, join_by(randomisation_outcome))
+
+pdat_n <- dat_rnd |>
+  filter(randomisation_source == "N") |>
+  count(rand_list_id) |>
+  rename(nlab = n) |>
+  mutate(nlab = prettyNum(nlab, big.mark = ","))
+
+pdat <- pdat |>
+  left_join(pdat_n, join_by(rand_list_id)) |>
+  mutate(rand_lab = paste0("**", rand_list_id, ": ", rand_list_start, "** (n = ", nlab, ")")) |>
+  mutate(rand_lab = fct_inorder(rand_lab))
+
+pdat |>
+  ggplot(aes(interaction(frm_fac, tim_fac), p)) +
+  facet_wrap(~rand_lab, ncol = 6) +
+  geom_col() +
+  geom_rect(
+    data = filter(pdat, rand_list_id < 4),
+    xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1,
+    fill = "yellow", alpha = 0.009
+  ) +
+  geom_hline(yintercept = 1 / 12, linetype = 2) +
+  coord_flip() +
+  scale_x_discrete("Message timing/framing", guide = guide_axis_nested(), limits = rev) +
+  scale_y_continuous(breaks = c(0, 0.1, 0.2)) +
+  labs(y = "Proportion of new parents allocated to message type") +
+  theme(
+    text = element_text(size = 8),
+    strip.text = ggtext::element_markdown(),
+    ggh4x.axis.nestline.y = element_line()
+  )
+```
+
+:::
+
+::: {.landscape}
+
+```{r}
+#| label: tbl-baseline-index
+#| tbl-cap: |
+#|    Distribution of vaccination ages, participating clinic, and parent cohort, by assigned message type,
+#|    for SMS eligible index vaccinations.
+d_age_trt <- dat_all_index_eligible |>
+  count(age, tim_fac, frm_fac) |>
+  mutate(
+    p = substring(sprintf("%.2f", n / sum(n)), 2),
+    age = factor(age),
+    .by = c(tim_fac, frm_fac)
+  ) |>
+  mutate(lab = sprintf("%i (%s)", n, p))
+d_age_trt_tab <- d_age_trt |>
+  select(-n, -p) |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
+  mutate(grp = "Age (months)") |>
+  rename(row = age)
+
+d_clinic_trt <- dat_all_index_eligible |>
+  count(clinic_id, tim_fac, frm_fac) |>
+  mutate(
+    p = substring(sprintf("%.2f", n / sum(n)), 2),
+    .by = c(tim_fac, frm_fac)
+  ) |>
+  mutate(lab = sprintf("%i (%s)", n, p))
+d_clinic_trt_tab <- d_clinic_trt |>
+  select(-n, -p) |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
+  mutate(grp = "Clinic") |>
+  rename(row = clinic_id)
+
+d_rand_trt <- dat_all_index_eligible |>
+  count(rand_list_id, rand_list_start, tim_fac, frm_fac) |>
+  mutate(
+    p = substring(sprintf("%.2f", n / sum(n)), 2),
+    .by = c(tim_fac, frm_fac)
+  ) |>
+  mutate(lab = sprintf("%i (%s)", n, p))
+d_rand_trt_tab <- d_rand_trt |>
+  select(-n, -p) |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
+  mutate(rand_list_end = lead(rand_list_start, default = as.Date("2024-02-26")) - 1) |>
+  mutate(grp = "Parent Cohort") |>
+  mutate(row = paste(format(rand_list_start, "%d %b %Y"), format(rand_list_end, "%d %b %Y"), sep = " - ")) |>
+  select(-rand_list_id, -rand_list_start, -rand_list_end)
+
+bind_rows(d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
+  gt(groupname_col = "grp", rowname_col = "row") |>
+  tab_spanner(starts_with("-14"), label = "Day -14") |>
+  tab_spanner(starts_with("0"), label = "Day 0") |>
+  tab_spanner(starts_with("7"), label = "Day 7") |>
+  cols_label_with(fn = ~ gsub(".*_", "", .x)) |>
+  sub_missing(missing_text = "0 (.00)") |>
+  tab_options(table.font.size = "5pt")
+```
+
+:::
+
+::: {.landscape}
+
+```{r}
+#| label: tbl-baseline-all
+#| tbl-cap: |
+#|    Distribution of vaccination ages, participating clinic, and parent cohort, by assigned message type,
+#|    for all SMS eligible vaccinations.
+d_age_trt <- dat_all_eligible |>
+  count(age, tim_fac, frm_fac) |>
+  mutate(
+    p = substring(sprintf("%.2f", n / sum(n)), 2),
+    age = factor(age),
+    .by = c(tim_fac, frm_fac)
+  ) |>
+  mutate(lab = sprintf("%i (%s)", n, p))
+d_age_trt_tab <- d_age_trt |>
+  select(-n, -p) |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
+  mutate(grp = "Age (months)") |>
+  rename(row = age)
+
+d_clinic_trt <- dat_all_eligible |>
+  count(clinic_id, tim_fac, frm_fac) |>
+  mutate(
+    p = substring(sprintf("%.2f", n / sum(n)), 2),
+    .by = c(tim_fac, frm_fac)
+  ) |>
+  mutate(lab = sprintf("%i (%s)", n, p))
+d_clinic_trt_tab <- d_clinic_trt |>
+  select(-n, -p) |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
+  mutate(grp = "Clinic") |>
+  rename(row = clinic_id)
+
+d_rand_trt <- dat_all_eligible |>
+  count(rand_list_id, rand_list_start, tim_fac, frm_fac) |>
+  mutate(
+    p = substring(sprintf("%.2f", n / sum(n)), 2),
+    .by = c(tim_fac, frm_fac)
+  ) |>
+  mutate(lab = sprintf("%i (%s)", n, p))
+d_rand_trt_tab <- d_rand_trt |>
+  select(-n, -p) |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
+  mutate(rand_list_end = lead(rand_list_start, default = as.Date("2024-02-26")) - 1) |>
+  mutate(grp = "Parent Cohort") |>
+  mutate(row = paste(format(rand_list_start, "%d %b %Y"), format(rand_list_end, "%d %b %Y"), sep = " - ")) |>
+  select(-rand_list_id, -rand_list_start, -rand_list_end)
+
+bind_rows(d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
+  gt(groupname_col = "grp", rowname_col = "row") |>
+  tab_spanner(starts_with("-14"), label = "Day -14") |>
+  tab_spanner(starts_with("0"), label = "Day 0") |>
+  tab_spanner(starts_with("7"), label = "Day 7") |>
+  cols_label_with(fn = ~ gsub(".*_", "", .x)) |>
+  sub_missing(missing_text = "0 (.00)") |>
+  tab_options(table.font.size = "5pt")
+```
+
+:::
+
+::: {.landscape}
+
+```{r}
+#| label: fig-empirical-vaccination-day
+#| fig-cap: |
+#|    Cumulative proportion of vaccinations administered and empirical hazard
+#|    by age for SMS eligible index vaccinations,
+#|    and all SMS eligible vaccinations.
+#| fig-align: center
+#| fig-width: 8
+#| fig-height: 4
+tte_limit <- 28
+tte_seq <- seq(-14, tte_limit, 1)
+tte_seq_id <- expand_grid(parent_id = dat_all_eligible$parent_id, time = tte_seq)
+tte_int <- c(-14, 0, 7)
+timings <- tibble(
+  Timing = c("Day -14", "Day 0", "Day 7"),
+  day = c(-14, 0, 7)
+)
+
+dat_tte <- dat_all_eligible |>
+  select(parent_id, rand, age, clinic_id, vax_rec_ot, tt_vax_cens) |>
+  left_join(select(arm_labels, randomisation_outcome, arm, tim_fac, frm_fac), join_by(rand == randomisation_outcome)) |>
+  mutate(
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(tte_seq_id, by = join_by(parent_id)) |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(time, arm, arm_active, tim_fac, frm_fac, age, clinic_id, vax_rec_ot, tt_vax_cens) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
+dat_index_tte <- dat_all_index_eligible |>
+  select(parent_id, rand, age, clinic_id, vax_rec_ot, tt_vax_cens) |>
+  left_join(select(arm_labels, randomisation_outcome, arm, tim_fac, frm_fac), join_by(rand == randomisation_outcome)) |>
+  mutate(
+    event = vax_rec_ot,
+    ttec = if_else(is.na(tt_vax_cens), tte_limit, pmin(tt_vax_cens, tte_limit))
+  ) |>
+  right_join(tte_seq_id, by = join_by(parent_id)) |>
+  filter(time <= ttec) |>
+  mutate(
+    arm_active = case_when(
+      arm == 0 ~ 0,
+      arm %in% 1:4 & time >= -14 ~ 1,
+      arm %in% 5:8 & time >= 0 ~ 1,
+      arm %in% 9:12 & time >= 7 ~ 1,
+      TRUE ~ 0
+    ),
+    y = as.integer(ttec == time) * event
+  ) |>
+  group_by(time, arm, arm_active, tim_fac, frm_fac, age, clinic_id, vax_rec_ot, tt_vax_cens) |>
+  summarise(n = n(), y = sum(y), .groups = "drop")
+
+lifetable_age <- dat_tte |>
+  group_by(age, time) |>
+  summarise(n = sum(n), y = sum(y), .groups = "drop") |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  select(-Unvaccinated, -Probability) |>
+  pivot_longer(Hazard:Vaccinated) |>
+  ungroup() |>
+  mutate(
+    name = factor(name, levels = c("Vaccinated", "Hazard")),
+    age = fct_inorder(paste0(age, " months"))
+  )
+
+lifetable_age_index <- dat_index_tte |>
+  group_by(age, time) |>
+  summarise(n = sum(n), y = sum(y), .groups = "drop") |>
+  arrange(age, time) |>
+  group_by(age) |>
+  mutate(
+    Hazard = y / n,
+    Unvaccinated = cumprod(1 - Hazard),
+    Vaccinated = 1 - Unvaccinated,
+    Probability = Hazard * lag(Unvaccinated, default = 1)
+  ) |>
+  select(-Unvaccinated, -Probability) |>
+  pivot_longer(Hazard:Vaccinated) |>
+  ungroup() |>
+  mutate(
+    name = factor(name, levels = c("Vaccinated", "Hazard")),
+    age = fct_inorder(paste0(age, " months"))
+  )
+
+p <- ggplot(lifetable_age, aes(time, value)) +
+  facet_grid2(name ~ age, scales = "free_y", switch = "y") +
+  geom_step(aes(colour = "SMS eligible vaccinations")) +
+  geom_step(data = lifetable_age_index, aes(colour = "SMS eligible index vaccinations")) +
+  # geom_vline(data = timings, aes(xintercept = day), linetype = 3) +
+  geom_vline(xintercept = 0, linetype = 2) +
+  labs(x = "Day (relative to scheduled vaccination date)", colour = "SMS timing") +
+  scale_x_continuous(breaks = seq(-14, 28, 7)) +
+  scale_y_continuous("", n.breaks = 8) +
+  scale_colour_manual(
+    "",
+    values = c("SMS eligible index vaccinations" = "black", "SMS eligible vaccinations" = "red")
+  ) +
+  theme(
+    text = element_text(size = 9),
+    strip.placement = "outside",
+    legend.position = "bottom"
+  )
+p
+```
+
+:::
+
+::: {.landscape}
+
+# Statistical Analysis Results 28-day Vaccination
+
+## SMS eligible index vaccinations
+
+```{r}
+#| label: primary-index-all-models
+#| cache: true
+add_draw_lor <- function(x, d) {
+  x$eta <- d$Xdes %*% x$beta_trt
+  x$lor <- x$eta[-1] - x$eta[1]
+  x$lor_age <- d$Wdes %**% x$beta_age
+  x$lor_age <- x$lor_age - x$lor_age[4]
+  return(x)
+}
+
+fit <- readRDS(file.path(out_mods, "primary-model-index.rds"))
+fdat <- readRDS(file.path(out_mods, "primary-model-index-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo <- fit$loo()
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-index-sens2.rds"))
+fdat2 <- readRDS(file.path(out_mods, "primary-model-index-sens2-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo2 <- fit2$loo()
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-index-sens3.rds"))
+fdat3 <- readRDS(file.path(out_mods, "primary-model-index-sens3-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo3 <- fit3$loo()
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-index-sens4.rds"))
+fdat4 <- readRDS(file.path(out_mods, "primary-model-index-sens4-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo4 <- fit4$loo()
+
+fit5 <- readRDS(file.path(out_mods, "primary-model-index-sens5.rds"))
+fdat5 <- readRDS(file.path(out_mods, "primary-model-index-sens5-data.rds"))
+drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo5 <- fit5$loo()
+
+drws <- add_draw_lor(drws, fdat)
+set.seed(9236)
+drws <- resample_draws(drws, ndraws = 10000) # Reduce draw size to match others
+drws2 <- add_draw_lor(drws2, fdat2)
+drws3 <- add_draw_lor(drws3, fdat3)
+drws4 <- add_draw_lor(drws4, fdat4)
+drws5 <- add_draw_lor(drws5, fdat5)
+
+rm(fit)
+rm(fit2)
+rm(fit3)
+rm(fit4)
+rm(fit5)
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  mutate(
+    or_0 = drws$lor,
+    or_2 = drws2$lor,
+    or_3 = drws3$lor,
+    or_4 = drws4$lor,
+    or_5 = drws5$lor
+  ) |>
+  pivot_longer(or_0:or_5, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model,
+      c("0", "3", "4", "5", "2"),
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+    )
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab_sub <- pdat |>
+  filter(model == "Shared") |>
+  filter(row_number() == 1) |>
+  transmute(
+    model,
+    tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile(or, 0.025),
+    hi = quantile(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab <- pdat |>
+  filter(model != "Shared") |>
+  filter(!(model == "Timing only" & frm_fac != "Neutral")) |>
+  filter(!(model == "Framing only" & tim_fac != "-14 days")) |>
+  transmute(
+    model, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(`med_Shared`) |>
+  gt(groupname_col = "tim_fac") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+  cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(19:21, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(frm_fac = "") |>
+  cols_label(starts_with("med") ~ "Median (95% CrI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_align(2, align = "right") |>
+  tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+  tab_spanner(ends_with("interaction"), label = "No interaction") |>
+  tab_spanner(ends_with("Timing only"), label = "Timing only") |>
+  tab_spanner(ends_with("Framing only"), label = "Framing only") |>
+  tab_spanner(ends_with("Shared"), label = "Shared") |>
+  tab_options(table.font.size = "6pt") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  )
+```
+
+```{r}
+#| label: tbl-primary-index-all-models
+#| tbl-cap: |
+#|    Posterior summary of message effect odds ratios relative to no message
+#|    for 28-day vaccination amongst SMS eligible index vaccinations, by assumed model.
+#| tbl-pos: "h!"
+tab |>
+  cols_width(
+    starts_with("med") ~ px(90),
+    starts_with("pr") ~ px(60)
+  )
+```
+
+:::
+
+```{r}
+#| label: fig-primary-index-all-models
+#| fig-cap: |
+#|    Posterior summaries of age, clinic, and epoch odds ratios
+#|    for 28-day vaccination amongst SMS eligible index vaccinations, by assumed model.
+#|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
+#| fig-height: 7.5
+p_age <- tibble(
+  posterior = exp(c(drws$lor_age, drws2$lor_age, drws3$lor_age, drws4$lor_age, drws5$lor_age)),
+  age = factor(rep(c(2, 4, 6, 12, 18, 48), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = 6),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
+  clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
+  epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+fig_age <- ggplot(p_age, aes(y = age, xdist = posterior)) +
+  stat_pointinterval(
+    aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Age", limits = rev) +
+  scale_x_log10("", breaks = c(0.5, 1, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (4 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+AC
+AC
+"
+
+fig_epoch + fig_age + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
+```
+
+::: {.landscape}
+
+## All SMS eligible vaccinations
+
+```{r}
+#| label: primary-allvax-all-models
+#| cache: true
+#| cache-lazy: false
+add_draw_lor <- function(x, d) {
+  x$eta <- d$Xdes %*% x$beta_trt
+  x$lor <- x$eta[-1] - x$eta[1]
+  x$lor_age <- d$Wdes %**% x$beta_age
+  x$lor_age <- x$lor_age - x$lor_age[4]
+  return(x)
+}
+
+fit <- readRDS(file.path(out_mods, "primary-model-all-index.rds"))
+fdat <- readRDS(file.path(out_mods, "primary-model-all-index-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo <- fit$loo()
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-all-index-sens2.rds"))
+fdat2 <- readRDS(file.path(out_mods, "primary-model-all-index-sens2-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo2 <- fit2$loo()
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-all-index-sens3.rds"))
+fdat3 <- readRDS(file.path(out_mods, "primary-model-all-index-sens3-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo3 <- fit3$loo()
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-all-index-sens4.rds"))
+fdat4 <- readRDS(file.path(out_mods, "primary-model-all-index-sens4-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo4 <- fit4$loo()
+
+fit5 <- readRDS(file.path(out_mods, "primary-model-all-index-sens5.rds"))
+fdat5 <- readRDS(file.path(out_mods, "primary-model-all-index-sens5-data.rds"))
+drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo5 <- fit5$loo()
+
+fit6 <- readRDS(file.path(out_mods, "primary-model-all-index-sens6.rds"))
+fdat6 <- readRDS(file.path(out_mods, "primary-model-all-index-sens6-data.rds"))
+drws6 <- as_draws_rvars(fit6$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+
+drws <- add_draw_lor(drws, fdat)
+drws2 <- add_draw_lor(drws2, fdat2)
+drws3 <- add_draw_lor(drws3, fdat3)
+drws4 <- add_draw_lor(drws4, fdat4)
+drws5 <- add_draw_lor(drws5, fdat5)
+drws6 <- add_draw_lor(drws6, fdat6)
+
+rm(fit)
+rm(fit2)
+rm(fit3)
+rm(fit4)
+rm(fit5)
+rm(fit6)
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  mutate(
+    or_0 = drws$lor,
+    or_2 = drws2$lor,
+    or_3 = drws3$lor,
+    or_4 = drws4$lor,
+    or_5 = drws5$lor
+  ) |>
+  pivot_longer(or_0:or_5, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model,
+      c("0", "3", "4", "5", "2"),
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+    )
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab_sub <- pdat |>
+  filter(model == "Shared") |>
+  filter(row_number() == 1) |>
+  transmute(
+    model,
+    tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile(or, 0.025),
+    hi = quantile(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab <- pdat |>
+  filter(model != "Shared") |>
+  filter(!(model == "Timing only" & frm_fac != "Neutral")) |>
+  filter(!(model == "Framing only" & tim_fac != "-14 days")) |>
+  transmute(
+    model, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(`med_Shared`) |>
+  gt(groupname_col = "tim_fac") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+  cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(19:21, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(frm_fac = "") |>
+  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_align(2, align = "right") |>
+  tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+  tab_spanner(ends_with("interaction"), label = "No interaction") |>
+  tab_spanner(ends_with("Timing only"), label = "Timing only") |>
+  tab_spanner(ends_with("Framing only"), label = "Framing only") |>
+  tab_spanner(ends_with("Shared"), label = "Shared") |>
+  tab_spanner(ends_with("No 2-month"), label = "No 2-month") |>
+  tab_options(table.font.size = "6pt") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  )
+```
+
+```{r}
+#| label: tbl-primary-allvax-all-models
+#| tbl-cap: |
+#|    Posterior summary of message effect odds ratios relative to no message
+#|    for 28-day vaccination amongst all SMS eligible vaccinations, by assumed model.
+#| tbl-pos: "h!"
+tab |>
+  cols_width(
+    starts_with("med") ~ px(90),
+    starts_with("pr") ~ px(60)
+  )
+```
+
+:::
+
+```{r}
+#| label: fig-primary-allvax-all-models
+#| fig-cap: |
+#|    Posterior summaries of age, clinic, and epoch odds ratios
+#|    for 28-day vaccination amongst all SMS eligible vaccinations, by assumed model.
+#|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
+#| fig-height: 7.5
+p_age <- tibble(
+  posterior = exp(c(drws$lor_age, drws2$lor_age, drws3$lor_age, drws4$lor_age, drws5$lor_age)),
+  age = factor(rep(c(2, 4, 6, 12, 18, 48), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = 6),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
+  clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
+  epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+fig_age <- ggplot(p_age, aes(y = age, xdist = posterior)) +
+  stat_pointinterval(
+    aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Age", limits = rev) +
+  scale_x_log10("", breaks = c(0.5, 1, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (4 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+AC
+AC
+"
+
+fig_epoch + fig_age + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
+```
+
+::: {.landscape}
+
+## All SMS eligible vaccinations amongst parents randomised when control was available
+
+```{r}
+#| label: primary-allvax-cc-all-models
+#| cache: true
+#| cache-lazy: false
+add_draw_lor <- function(x, d) {
+  x$eta <- d$Xdes %*% x$beta_trt
+  x$lor <- x$eta[-1] - x$eta[1]
+  x$lor_age <- d$Wdes %**% x$beta_age
+  x$lor_age <- x$lor_age - x$lor_age[4]
+  return(x)
+}
+
+fit <- readRDS(file.path(out_mods, "primary-model-all-index-cc.rds"))
+fdat <- readRDS(file.path(out_mods, "primary-model-all-index-cc-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo <- fit$loo()
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens2.rds"))
+fdat2 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens2-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo2 <- fit2$loo()
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens3.rds"))
+fdat3 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens3-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo3 <- fit3$loo()
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens4.rds"))
+fdat4 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens4-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo4 <- fit4$loo()
+
+fit5 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens5.rds"))
+fdat5 <- readRDS(file.path(out_mods, "primary-model-all-index-cc-sens5-data.rds"))
+drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+loo5 <- fit5$loo()
+
+drws <- add_draw_lor(drws, fdat)
+drws2 <- add_draw_lor(drws2, fdat2)
+drws3 <- add_draw_lor(drws3, fdat3)
+drws4 <- add_draw_lor(drws4, fdat4)
+drws5 <- add_draw_lor(drws5, fdat5)
+
+rm(fit)
+rm(fit2)
+rm(fit3)
+rm(fit4)
+rm(fit5)
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  mutate(
+    or_0 = drws$lor,
+    or_2 = drws2$lor,
+    or_3 = drws3$lor,
+    or_4 = drws4$lor,
+    or_5 = drws5$lor
+  ) |>
+  pivot_longer(or_0:or_5, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model,
+      c("0", "3", "4", "5", "2"),
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+    )
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio (vs. no message)", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
+  theme(legend.position = "top", text = element_text(size = 16))
+
+tab_sub <- pdat |>
+  filter(model == "Shared") |>
+  filter(row_number() == 1) |>
+  transmute(
+    model,
+    tim_fac = "Any", frm_fac = "Any",
+    med = median(or),
+    lo = quantile(or, 0.025),
+    hi = quantile(or, 0.975),
+    pr = Pr(or > 1)
+  )
+
+tab <- pdat |>
+  filter(model != "Shared") |>
+  filter(!(model == "Timing only" & frm_fac != "Neutral")) |>
+  filter(!(model == "Framing only" & tim_fac != "-14 days")) |>
+  transmute(
+    model, tim_fac, frm_fac,
+    med = median(or),
+    lo = quantile(or, 0.025)[1, ],
+    hi = quantile(or, 0.975)[1, ],
+    pr = Pr(or > 1)
+  ) |>
+  bind_rows(tab_sub) |>
+  pivot_wider(values_from = med:pr, names_from = model, names_vary = "slowest") |>
+  arrange(`med_Shared`) |>
+  gt(groupname_col = "tim_fac") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  sub_missing(columns = starts_with("pr"), missing_text = " ") |>
+  cols_merge(3:5, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(7:9, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(11:13, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(15:17, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(19:21, pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(frm_fac = "") |>
+  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_align(2, align = "right") |>
+  tab_spanner(ends_with("Full"), label = "Full (primary)") |>
+  tab_spanner(ends_with("interaction"), label = "No interaction") |>
+  tab_spanner(ends_with("Timing only"), label = "Timing only") |>
+  tab_spanner(ends_with("Framing only"), label = "Framing only") |>
+  tab_spanner(ends_with("Shared"), label = "Shared") |>
+  tab_options(table.font.size = "6pt") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  )
+```
+
+
+
+```{r}
+#| label: tbl-primary-allvax-cc-all-models
+#| tbl-cap: |
+#|    Posterior summary of message effect odds ratios relative to no message
+#|    for 28-day vaccination amongst all SMS eligible vaccinations for parents randomised
+#|    while control arm available, by assumed model.
+#| tbl-pos: "h!"
+tab |>
+  cols_width(
+    starts_with("med") ~ px(90),
+    starts_with("pr") ~ px(60)
+  )
+```
+
+:::
+
+```{r}
+#| label: fig-primary-allvax-cc-all-models
+#| fig-cap: |
+#|    Posterior summaries of age, clinic, and epoch odds ratios
+#|    for 28-day vaccination amongst all SMS eligible vaccinations
+#|    for parents randomised while control arm available, by assumed model.
+#|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
+#| fig-height: 7.5
+p_age <- tibble(
+  posterior = exp(c(drws$lor_age, drws2$lor_age, drws3$lor_age, drws4$lor_age, drws5$lor_age)),
+  age = factor(rep(c(2, 4, 6, 12, 18, 48), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = 6),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic, drws2$gamma_clinic, drws3$gamma_clinic, drws4$gamma_clinic, drws5$gamma_clinic)),
+  clinic = fct_inorder(rep(as.character(1:max(fdat$clinic)), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = max(fdat$clinic)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch, drws2$gamma_epoch, drws3$gamma_epoch, drws4$gamma_epoch, drws5$gamma_epoch)),
+  epoch = factor(rep(1:length(drws$gamma_epoch), times = 5)),
+  model = factor(
+    rep(c(0, 2, 3, 4, 5), each = length(drws$gamma_epoch)),
+    c("0", "3", "4", "5", "2"),
+    labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+  )
+)
+
+fig_age <- ggplot(p_age, aes(y = age, xdist = posterior)) +
+  stat_pointinterval(
+    aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Age", limits = rev) +
+  scale_x_log10("", breaks = c(0.5, 1, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(aes(group = model, colour = model),
+    position = position_dodge(width = 0.65),
+    point_size = 1.25,
+    .width = c(0.80, 0.95)
+  ) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (4 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+AC
+AC
+"
+
+fig_epoch + fig_age + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
+```
+
+## All SMS eligible vaccinations, vaccination age specific effects
+
+```{r}
+#| label: primary-allvax-age-all-models
+#| cache: true
+#| cache-lazy: false
+add_draw_lor <- function(x, d) {
+  x$eta <- d$Xdes %*% t(x$beta_trt)
+  x$lor <- x$eta[-1, ] - x$eta[1, ]
+  return(x)
+}
+
+fit <- readRDS(file.path(out_mods, "primary-model-all-index-age.rds"))
+fdat <- readRDS(file.path(out_mods, "primary-model-all-index-age-data.rds"))
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit)
+
+fit2 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens2.rds"))
+fdat2 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens2-data.rds"))
+drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit2)
+
+fit3 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens3.rds"))
+fdat3 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens3-data.rds"))
+drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit3)
+
+fit4 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens4.rds"))
+fdat4 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens4-data.rds"))
+drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit4)
+
+fit5 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens5.rds"))
+fdat5 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens5-data.rds"))
+drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+rm(fit5)
+
+drws <- add_draw_lor(drws, fdat)
+drws2 <- add_draw_lor(drws2, fdat2)
+drws3 <- add_draw_lor(drws3, fdat3)
+drws4 <- add_draw_lor(drws4, fdat4)
+drws5 <- add_draw_lor(drws5, fdat5)
+
+# Shared model only
+pdat_shared <- tibble(
+  age = c(2, 4, 6, 12, 18, 48),
+  or = exp(c(drws2$beta_trt[, 2]))
+) |>
+  mutate(
+    med = median(or),
+    lo = quantile2(or, 0.025),
+    hi = quantile2(or, 0.975),
+    pr = Pr(or > 1)
+  )
+tab_shared <- pdat_shared |>
+  select(-or) |>
+  gt() |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  cols_merge(c(med, lo, hi), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(age = "Age (months)") |>
+  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  tab_spanner(c(med, pr), label = "Shared")
+
+pdat <- arm_labels[-1, ] |>
+  select(arm, tim_fac, frm_fac) |>
+  expand_grid(age = c(2, 4, 6, 12, 18, 48)) |>
+  mutate(
+    or_0 = c(t(drws$lor)),
+    or_2 = c(t(drws2$lor)),
+    or_3 = c(t(drws3$lor)),
+    or_4 = c(t(drws4$lor)),
+    or_5 = c(t(drws5$lor))
+  ) |>
+  pivot_longer(or_0:or_5, names_sep = "_", names_to = c(NA, "model"), values_to = "lor") |>
+  mutate(or = exp(lor), pr = Pr(lor > 0), pr_text = sprintf("Pr(OR > 1) = %.3f", pr)) |>
+  mutate(
+    model = factor(
+      model,
+      c("0", "3", "4", "5", "2"),
+      labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
+    )
+  )
+
+fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
+  facet_wrap(~age) +
+  stat_pointinterval(
+    aes(group = model, colour = model),
+    position = position_dodge(width = 0.7),
+    point_size = 1.25,
+    .width = c(0.95)
+  ) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
+  scale_x_log10(
+    "Posterior conditional odds ratio (vs. no message)",
+    breaks = c(0.5, 0.67, 1, 1.5, 2)
+  ) +
+  scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 1, byrow = TRUE)) +
+  theme(legend.position = "top")
+```
+
+::: {.landscape}
+
+```{r}
+#| label: fig-allvax-age-all-models-message-effect
+#| fig-cap:
+#|    Posterior summary of age-specific message effect odds ratios relative to no message, by assumed model.
+#|    Points -- median, lines -- 95% CrI.
+#| fig-height: 6
+#| fig-width: 8
+fig
+```
+
+:::
+
+\clearpage
+
+# Statistical Analysis Results Days to Vaccination

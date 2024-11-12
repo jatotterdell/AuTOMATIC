@@ -1,0 +1,46 @@
+format:
+  pdf:
+    documentclass: scrartcl
+    pdf-engine: lualatex
+    papersize: a4
+    fontsize: 10pt
+    mainfont: TeX Gyre Pagella
+    mainfontoptions:
+      - Numbers=Proportional 
+      - Ligatures=TeX
+    sansfont: Linux Biolinum O
+    sansfontoptions: 
+      - Ligatures=TeX
+      - Numbers=Proportional
+    mathfont: TeX Gyre Pagella Math
+    linestretch: 1.25
+    toc: true
+    toc-depth: 2
+    lof: true
+    lot: true
+    fig-pos: H
+    tbl-pos: "h!"
+    number-sections: true
+    colorlinks: true
+    link-citations: true
+    include-in-header:
+      text: |
+        \usepackage[font=small,labelfont={bf,small},listformat=simple]{caption}
+        \usepackage{makecell}
+        \usepackage{moresize}
+        % \setkomafont{chapter}{\fontsize{12}{12}\selectfont}
+        \setkomafont{section}{\fontsize{12}{12}\selectfont}
+        % \DeclareCaptionLabelFormat{tbl}{\textbf{#1 #2}}
+        % \captionsetup[table]{labelformat=tbl}
+        % \renewcommand{\thetable}{S\arabic{table}}
+        % \DeclareCaptionLabelFormat{fig}{\textbf{#1 #2}}
+        % \DeclareCaptionListFormat{fig}{Figure #1 #2}
+        % \captionsetup[figure]{labelformat=fig}
+        % \renewcommand{\thefigure}{S\arabic{figure}}
+execute: 
+  warning: false
+  message: false
+  echo: false
+knitr:
+  opts_chunk: 
+    dev: cairo_pdf
