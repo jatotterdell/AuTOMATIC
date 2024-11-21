@@ -17,7 +17,6 @@ refit_model <- TRUE
 out_figs <- file.path("out", "primary", "figures")
 out_tabs <- file.path("out", "primary", "tables")
 out_mods <- file.path("out", "primary", "models")
-mod_path <- file.path("stan", "primary", "automatic_lr_model.stan")
 
 if (!dir.exists(out_figs)) dir.create(out_figs)
 if (!dir.exists(out_tabs)) dir.create(out_tabs)
@@ -47,9 +46,14 @@ dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat <- dat_all |>
-  filter(vax_index) |>
-  # Some parents have duplicate "index" vaccines, presumably twins which have come through
-  # or some other issue with ID's. I just take one of them
+  # filter(vax_index) |>
+  # Based on "randomisation unit" rather than "parent ID"
+  # as parents of the same child get the same assignment,
+  # and the "index" for the parental unit makes more sense than
+  # letting each parent of the same child have an "index".
+  filter(vax_index_rand) |>
+  # One parent has duplicate "index" vaccines,
+  # possibly siblings born on the same day but of different ages
   filter(row_number() == 1, .by = parent_id) |>
   arrange(date_vax_due) |>
   mutate(
@@ -61,8 +65,11 @@ dat <- dat_all |>
   mutate(epoch = if_else(epoch > 41, 41, epoch))
 
 dat_cc <- dat_all |>
-  filter(vax_index, cc_vax == 1) |>
+  # filter(vax_index, cc_vax == 1) |>
+  filter(vax_index_rand, rand_list_id < 4) |>
   filter(row_number() == 1, .by = parent_id) |>
+  # Two "concurrent" index vaccines were much later than the others, due to SMS ineligibilities
+  filter(date_vax_due < date("2022-04-01")) |>
   arrange(date_vax_due) |>
   mutate(
     id = seq_len(n()),
@@ -70,7 +77,13 @@ dat_cc <- dat_all |>
     clinic = as.numeric(factor(clinic_id)),
     epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
   ) |>
-  mutate(epoch = if_else(epoch > 12, 12, epoch))
+  mutate(
+    epoch = case_when(
+      epoch < 2 ~ 2,
+      epoch > 14 ~ 14,
+      TRUE ~ epoch
+    ) - 1
+  )
 
 # dat_log <- dat |>
 #   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
@@ -100,165 +113,31 @@ standat_log_cc_sens3 <- make_stan_data_logistic_sens3(dat_log_cc)
 standat_log_cc_sens4 <- make_stan_data_logistic_sens4(dat_log_cc)
 standat_log_cc_sens5 <- make_stan_data_logistic_sens5(dat_log_cc)
 
-# Primary Model ----
-
-## Frequentist checks
-library(bayestestR)
-library(mgcv)
-
-Xdes <- model.matrix(
-  ~ tim_fac * frm_fac,
-  data = droplevels(arm_labels[-1, ]),
-  contrasts.arg = list(tim_fac = contr.equalprior, frm_fac = contr.equalprior)
-)
-colnames(Xdes)[1] <- "sms"
-colnames(Xdes)[2:3] <- c("t1", "t2")
-colnames(Xdes)[4:6] <- c("f1", "f2", "f3")
-colnames(Xdes)[7:12] <- c("t1f1", "t2f1", "t1f2", "t2f2", "t1f3", "t2f3")
-Xdes2 <- rbind(0, Xdes)
-
-arm_design <- bind_cols(arm_labels, as_tibble(Xdes2)) |>
-  select(arm, sms, t1:t2f3)
-
-dat_log_fac <- dat_log |>
-  left_join(
-    arm_design,
-    by = "arm"
-  ) |>
-  mutate(
-    arm = factor(arm),
-    age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
-    clinic = factor(clinic),
-    tim_fac = factor(if_else(timing == 0, 1, timing)),
-    frm_fac = factor(if_else(framing == 0, 1, framing))
-  )
-dat_log_fac_cc <- dat_log_cc |>
-  left_join(
-    arm_design,
-    by = "arm"
-  ) |>
-  mutate(
-    arm = factor(arm),
-    age = factor(age, levels = c(4, 1, 2, 3, 5, 6)),
-    clinic = factor(clinic),
-    tim_fac = factor(if_else(timing == 0, 1, timing)),
-    frm_fac = factor(if_else(framing == 0, 1, framing))
-  )
-
-
-fit0 <- gam(
-  y ~ sms + age + clinic + s(epoch, k = 8),
-  data = dat_log_fac,
-  family = binomial()
-)
-fit1 <- gam(
-  y ~ sms + t1 + t2 + f1 + f2 + f3 + age + clinic + s(epoch, k = 8),
-  data = dat_log_fac,
-  family = binomial()
-)
-fit2 <- gam(
-  y ~ sms + t1 + t2 + f1 + f2 + f3 +
-    t1f1 + t2f1 + t1f2 + t2f2 + t1f3 + t2f3 +
-    age + clinic + s(epoch, k = 8),
-  data = dat_log_fac,
-  family = binomial()
-)
-
-exp(coef(fit0)[2])
-exp(Xdes2[, 1:6] %*% coef(fit1)[2:7])
-exp(Xdes2[, 1:12] %*% coef(fit2)[2:13])
-
-fit0 <- gam(
-  y ~ sms + age + clinic + s(epoch, k = 8),
-  data = dat_log_fac_cc,
-  family = binomial()
-)
-fit1 <- gam(
-  y ~ sms + t1 + t2 + f1 + f2 + f3 + age + clinic + s(epoch, k = 8),
-  data = dat_log_fac_cc,
-  family = binomial()
-)
-fit2 <- gam(
-  y ~ sms + t1 + t2 + f1 + f2 + f3 +
-    t1f1 + t2f1 + t1f2 + t2f2 + t1f3 + t2f3 +
-    age + clinic + s(epoch, k = 8),
-  data = dat_log_fac_cc,
-  family = binomial()
-)
-
-eff <- coef(fit0)[2]
-se <- sqrt(vcov(fit0)[2, 2])
-exp(c(eff - qnorm(1 - 0.05 / 2) * se, eff, eff + qnorm(1 - 0.05 / 2) * se))
-exp(c(eff - qnorm(1 - 0.01 / 2) * se, eff, eff + qnorm(1 - 0.01 / 2) * se))
-exp(c(eff - qnorm(1 - 0.005 / 2) * se, eff, eff + qnorm(1 - 0.005 / 2) * se))
-pval <- 2 * (1 - pnorm(eff / se))
-
-exp(Xdes2[, 1:6] %*% coef(fit1)[2:7])
-
-eff <- drop(Xdes2[, 1:6] %*% coef(fit1)[2:7])
-V <- vcov(fit1)[2:7, 2:7]
-se <- sqrt(diag(Xdes2[, 1:6] %*% V %*% t(Xdes2[, 1:6])))
-
-exp(rbind(
-  eff - qnorm(1 - 0.05 / 2) * se,
-  eff,
-  eff + qnorm(1 - 0.05 / 2) * se
-))
-
-eff <- drop(Xdes2[, 1:12] %*% coef(fit2)[2:13])
-V <- vcov(fit2)[2:13, 2:13]
-se <- sqrt(diag(Xdes2[, 1:12] %*% V %*% t(Xdes2[, 1:12])))
-
-exp(rbind(
-  eff - qnorm(1 - 0.05 / 2) * se,
-  eff,
-  eff + qnorm(1 - 0.05 / 2) * se
-))
-
-# Frequentist consistent with Bayes results
-ff <- gam(
-  y ~ arm + age + clinic + s(epoch, k = 8),
-  data = dat_log_fac,
-  family = binomial(),
-)
-ff <- gamm(
-  y ~ arm + age + s(epoch, k = 8),
-  random = list(clinic = ~1),
-  data = dat_log_fac,
-  family = binomial(),
-)
-
-
-# Primary model ----
-age_mod_pth <- file.path("stan", "primary", "automatic_lr_age_model.stan")
+# Models ----
+mod_path <- file.path("stan", "primary", "primary-model.stan")
 stanmod <- cmdstan_model(mod_path)
+age_mod_pth <- file.path("stan", "primary", "primary-model-age-varying.stan")
 stanmod_age <- cmdstan_model(age_mod_pth)
+rnd_mod_pth <- file.path("stan", "primary", "primary-model-rand.stan")
+stanmod_rnd <- cmdstan_model(rnd_mod_pth)
 
+
+# MAIN ANALYSES ----
+
+# Full model ----
 fit <- stanmod$sample(
   data = standat_log,
   seed = 71245,
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.98
 )
 fit$save_object(file.path(out_mods, "primary-model-index.rds"))
 saveRDS(standat_log, file.path(out_mods, "primary-model-index-data.rds"))
 
-fit_cc <- stanmod$sample(
-  data = standat_log_cc,
-  seed = 71245,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 2500,
-  adapt_delta = 0.98
-)
-fit_cc$save_object(file.path(out_mods, "primary-model-index-cc.rds"))
-saveRDS(standat_log_cc, file.path(out_mods, "primary-model-index-cc-data.rds"))
-
-# Intervention only model ----
+# Shared message effect model ----
 fit <- stanmod$sample(
   data = standat_log_sens2,
   seed = 71245,
@@ -270,18 +149,6 @@ fit <- stanmod$sample(
 )
 fit$save_object(file.path(out_mods, "primary-model-index-sens2.rds"))
 saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-index-sens2-data.rds"))
-
-fit_cc <- stanmod$sample(
-  data = standat_log_cc_sens2,
-  seed = 71245,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 1250,
-  adapt_delta = 0.98
-)
-fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
-saveRDS(standat_log_cc_sens2, file.path(out_mods, "primary-model-index-cc-sens2-data.rds"))
 
 # No interaction model ----
 fit <- stanmod$sample(
@@ -297,6 +164,81 @@ fit <- stanmod$sample(
 fit$save_object(file.path(out_mods, "primary-model-index-sens3.rds"))
 saveRDS(standat_log_sens3, file.path(out_mods, "primary-model-index-sens3-data.rds"))
 
+# Shared message timing effect model ----
+fit <- stanmod$sample(
+  data = standat_log_sens4,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-sens4.rds"))
+saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-index-sens4-data.rds"))
+
+# Shared message framing effect model ----
+fit <- stanmod$sample(
+  data = standat_log_sens5,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-sens5.rds"))
+saveRDS(standat_log_sens5, file.path(out_mods, "primary-model-index-sens5-data.rds"))
+
+# Primary but by randomisation cohort instead of epoch - contemporaneous with control ----
+# Here, rather than "date of vaccination" calendar time, we just used the randomisation cohort, rand_list_id
+standat_log_rnd <- standat_log
+standat_log_rnd$epoch <- dat$rand_list_id
+standat_log_rnd$M_epoch <- max(dat$rand_list_id)
+fit <- stanmod_rnd$sample(
+  data = standat_log_rnd,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.98
+)
+fit$save_object(file.path(out_mods, "primary-model-index-rand.rds"))
+saveRDS(standat_log_rnd, file.path(out_mods, "primary-model-index-rand-data.rds"))
+
+
+# CONTEMPORANEOUS WITH CONTROL ----
+
+# Full model - contemporaneous with control ----
+fit_cc <- stanmod$sample(
+  data = standat_log_cc,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc.rds"))
+saveRDS(standat_log_cc, file.path(out_mods, "primary-model-index-cc-data.rds"))
+
+
+# Shared message effect model - contemporaneous with control ----
+fit_cc <- stanmod$sample(
+  data = standat_log_cc_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens2.rds"))
+saveRDS(standat_log_cc_sens2, file.path(out_mods, "primary-model-index-cc-sens2-data.rds"))
+
+
+# No interaction model - contemporaneous with control ----
 fit_cc <- stanmod$sample(
   data = standat_log_cc_sens3,
   seed = 71245,
@@ -310,19 +252,8 @@ fit_cc <- stanmod$sample(
 fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens3.rds"))
 saveRDS(standat_log_cc_sens3, file.path(out_mods, "primary-model-index-cc-sens3-data.rds"))
 
-# Timing only model ----
-fit <- stanmod$sample(
-  data = standat_log_sens4,
-  seed = 71245,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 1250,
-  adapt_delta = 0.97
-)
-fit$save_object(file.path(out_mods, "primary-model-index-sens4.rds"))
-saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-index-sens4-data.rds"))
 
+# Shared message timing effect model - contemporaneous with control ----
 fit_cc <- stanmod$sample(
   data = standat_log_cc_sens4,
   seed = 71245,
@@ -335,19 +266,8 @@ fit_cc <- stanmod$sample(
 fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens4.rds"))
 saveRDS(standat_log_cc_sens4, file.path(out_mods, "primary-model-index-cc-sens4-data.rds"))
 
-# Framing only model ----
-fit <- stanmod$sample(
-  data = standat_log_sens5,
-  seed = 71245,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 1250,
-  adapt_delta = 0.97
-)
-fit$save_object(file.path(out_mods, "primary-model-index-sens5.rds"))
-saveRDS(standat_log_sens5, file.path(out_mods, "primary-model-index-sens5-data.rds"))
 
+# Shared message framing effect model - contemporaneous with control ----
 fit_cc <- stanmod$sample(
   data = standat_log_cc_sens5,
   seed = 71245,
@@ -361,7 +281,7 @@ fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-sens5.rds"))
 saveRDS(standat_log_cc_sens5, file.path(out_mods, "primary-model-index-cc-sens5-data.rds"))
 
 
-# Diffuse
+# Diffuse prior model ----
 standat_log_cc$sd_trt <- c(4, 4, rep(2, 11))
 fit_cc <- stanmod$sample(
   data = standat_log_cc,
@@ -376,6 +296,26 @@ fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-diffuse.rds"))
 saveRDS(standat_log_cc, file.path(out_mods, "primary-model-index-cc-diffuse-data.rds"))
 
 
+# Primary but by randomisation cohort instead of epoch - contemporaneous with control ----
+# Here, rather than "date of vaccination" calendar time, we just used the randomisation cohort, rand_list_id
+standat_log_cc_rnd <- standat_log_cc
+standat_log_cc_rnd$epoch <- dat_cc$rand_list_id
+standat_log_cc_rnd$M_epoch <- max(dat_cc$rand_list_id)
+fit_cc <- stanmod_rnd$sample(
+  data = standat_log_cc_rnd,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.98
+)
+fit_cc$save_object(file.path(out_mods, "primary-model-index-cc-rand.rds"))
+saveRDS(standat_log_cc_rnd, file.path(out_mods, "primary-model-index-cc-rand-data.rds"))
+
+
+# AGE VARYING EFFECTS ----
+
 # Age-varying treatment effect ----
 fit <- stanmod_age$sample(
   data = standat_log,
@@ -383,12 +323,24 @@ fit <- stanmod_age$sample(
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
-  iter_sampling = 2500,
+  iter_sampling = 1250,
   adapt_delta = 0.97
 )
 fit$save_object(file.path(out_mods, "primary-model-index-age.rds"))
 saveRDS(standat_log, file.path(out_mods, "primary-model-index-age-data.rds"))
 
+# Age-varying shared message effect ----
+fit <- stanmod_age$sample(
+  data = standat_log_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97
+)
+fit$save_object(file.path(out_mods, "primary-model-index-age-sens2.rds"))
+saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-index-age-sens2-data.rds"))
 
 # Age-varying no-interaction ----
 fit <- stanmod_age$sample(
@@ -403,22 +355,7 @@ fit <- stanmod_age$sample(
 fit$save_object(file.path(out_mods, "primary-model-index-age-sens3.rds"))
 saveRDS(standat_log_sens3, file.path(out_mods, "primary-model-index-age-sens3-data.rds"))
 
-
-# Age-varying shared treatment effect ----
-fit <- stanmod_age$sample(
-  data = standat_log_sens2,
-  seed = 71245,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 1250,
-  adapt_delta = 0.97
-)
-fit$save_object(file.path(out_mods, "primary-model-index-age-sens2.rds"))
-saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-index-age-sens2-data.rds"))
-
-
-# Age-varying timing-shared treatment effect ----
+# Age-varying shared timing effect ----
 fit <- stanmod_age$sample(
   data = standat_log_sens4,
   seed = 71245,
@@ -431,8 +368,7 @@ fit <- stanmod_age$sample(
 fit$save_object(file.path(out_mods, "primary-model-index-age-sens4.rds"))
 saveRDS(standat_log_sens4, file.path(out_mods, "primary-model-index-age-sens4-data.rds"))
 
-
-# Age-varying framing-shared treatment effect ----
+# Age-varying shared framing effect ----
 fit <- stanmod_age$sample(
   data = standat_log_sens5,
   seed = 71245,
