@@ -1,0 +1,401 @@
+---
+title: Primary outcome, age subgroup analyses
+---
+
+As part of the pre-specified analyses we incorporated age-specific effects into the primary model, but continued to assume fixed clinic and calender time effects.
+
+The aim here is to assess sensitivity to this by performing completely separate subgroup analyses by vaccination age, that is, by re-fitting the primary model to only 2-month, 4-month, ... 48-month vaccination occasions separately, wher age-specific clinic and calendar time effects are also allowed. Partly, this is because some clinics show low timely vaccination only for some ages (relative to other clinics) and then high timely vaccination for other ages (relative to other clinics). The assumption that the same clinic effect applies to all ages may not hold. Does this affect inferences? Perhaps slightly, but not by much.
+
+Here only index vaccinations are considered.
+
+```{r}
+#| label: setup
+# Setup ----
+library(tidyverse)
+library(HRW)
+library(qs)
+library(cmdstanr)
+library(posterior)
+
+library(paletteer)
+library(ggdist)
+library(gt)
+library(patchwork)
+
+options(mc.cores = 8)
+readRenviron(".env")
+refit_model <- TRUE
+
+out_figs <- file.path("out", "primary", "figures")
+out_tabs <- file.path("out", "primary", "tables")
+out_mods <- file.path("out", "primary", "models")
+mod_path <- file.path("stan", "primary", "automatic_lr_model.stan")
+
+if (!dir.exists(out_figs)) dir.create(out_figs)
+if (!dir.exists(out_tabs)) dir.create(out_tabs)
+if (!dir.exists(out_mods)) dir.create(out_mods)
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = "Libertinus Serif"
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+
+
+# Functions ----
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+```
+
+```{r}
+#| label: data
+# Data ----
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
+dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
+
+dat <- dat_all |>
+  filter(vax_index_rand) |>
+  # Some parents have duplicate "index" vaccines, presumably twins which have come through
+  # or some other issue with ID's. I just take one of them
+  filter(row_number() == 1, .by = parent_id) |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(epoch = if_else(epoch > 41, 41, epoch))
+
+dat_cc <- dat_all |>
+  filter(vax_index_rand, rand_list_id %in% 1:3) |>
+  filter(row_number() == 1, .by = parent_id) |>
+  filter(date_vax_due < date("2022-04-01")) |>
+  arrange(date_vax_due) |>
+  mutate(
+    id = seq_len(n()),
+    agegrp = as.numeric(factor(age)),
+    clinic = as.numeric(factor(clinic_id)),
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+  ) |>
+  mutate(
+    epoch = case_when(
+      epoch < 2 ~ 2,
+      epoch > 14 ~ 14,
+      TRUE ~ epoch
+    ) - 1
+  )
+
+# dat_log <- dat |>
+#   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+#   summarise(n = n(), y = sum(vax_rec_ot), .by = c(arm, control, framing, timing, agegrp, clinic, epoch)) |>
+#   rename(age = agegrp)
+dat_log <- dat |>
+  select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
+  rename(y = vax_rec_ot, age = agegrp) |>
+  mutate(n = 1)
+
+noage_mod_pth <- file.path("stan", "primary", "automatic_lr_no_age.stan")
+stanmod_noage <- cmdstan_model(noage_mod_pth)
+```
+
+## 2-month vaccinations
+
+```{r}
+#| label: fit-2-month
+sub_dat_log <- dat_log |>
+  filter(age == 1)
+sub_sdat <- make_stan_data_logistic_sens2(sub_dat_log)
+fit <- stanmod_noage$sample(
+  data = sub_sdat,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97,
+  refresh = 0
+)
+drw <- as_draws_rvars(fit$draws())
+round(quantile2(exp(drw$beta_trt[2]), c(0.025, 0.5, 0.975)), 2)
+```
+
+```{r}
+#| label: fig-2-month-epoch
+tibble(
+  epoch = seq_len(length(drw$gamma_epoch)),
+  posterior = drw$gamma_epoch
+) |>
+  ggplot(aes(epoch, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+```{r}
+#| label: fig-2-month-clinic
+tibble(
+  clinic = sort(unique(dat$clinic_id)),
+  posterior = drw$gamma_clinic
+) |>
+  ggplot(aes(clinic, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+## 4-month vaccinations
+
+```{r}
+#| label: fit-4-month
+sub_dat_log <- dat_log |>
+  filter(age == 2)
+sub_sdat <- make_stan_data_logistic_sens2(sub_dat_log)
+fit <- stanmod_noage$sample(
+  data = sub_sdat,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97,
+  refresh = 0
+)
+drw <- as_draws_rvars(fit$draws())
+round(quantile2(exp(drw$beta_trt[2]), c(0.025, 0.5, 0.975)), 2)
+```
+
+```{r}
+#| label: fig-4-month-epoch
+tibble(
+  epoch = seq_len(length(drw$gamma_epoch)),
+  posterior = drw$gamma_epoch
+) |>
+  ggplot(aes(epoch, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+```{r}
+#| label: fig-4-month-clinic
+tibble(
+  clinic = sort(unique(dat$clinic_id)),
+  posterior = drw$gamma_clinic
+) |>
+  ggplot(aes(clinic, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+## 6-month
+
+```{r}
+#| label: fit-6-month
+sub_dat_log <- dat_log |>
+  filter(age == 3)
+sub_sdat <- make_stan_data_logistic_sens2(sub_dat_log)
+fit <- stanmod_noage$sample(
+  data = sub_sdat,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97,
+  refresh = 0
+)
+drw <- as_draws_rvars(fit$draws())
+round(quantile2(exp(drw$beta_trt[2]), c(0.025, 0.5, 0.975)), 2)
+```
+
+```{r}
+#| label: fig-6-month-epoch
+tibble(
+  epoch = seq_len(length(drw$gamma_epoch)),
+  posterior = drw$gamma_epoch
+) |>
+  ggplot(aes(epoch, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+```{r}
+#| label: fig-6-month-clinic
+tibble(
+  clinic = sort(unique(dat$clinic_id)),
+  posterior = drw$gamma_clinic
+) |>
+  ggplot(aes(clinic, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+## 12-month
+
+```{r}
+#| label: fit-12-month
+sub_dat_log <- dat_log |>
+  filter(age == 4)
+sub_sdat <- make_stan_data_logistic_sens2(sub_dat_log)
+fit <- stanmod_noage$sample(
+  data = sub_sdat,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97,
+  refresh = 0
+)
+drw <- as_draws_rvars(fit$draws())
+round(quantile2(exp(drw$beta_trt[2]), c(0.025, 0.5, 0.975)), 2)
+```
+
+```{r}
+#| label: fig-12-month-epoch
+tibble(
+  epoch = seq_len(length(drw$gamma_epoch)),
+  posterior = drw$gamma_epoch
+) |>
+  ggplot(aes(epoch, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+```{r}
+#| label: fig-12-month-clinic
+tibble(
+  clinic = sort(unique(dat$clinic_id)),
+  posterior = drw$gamma_clinic
+) |>
+  ggplot(aes(clinic, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+## 18-month
+
+```{r}
+#| label: fit-18-month
+sub_dat_log <- dat_log |>
+  filter(age == 5)
+sub_sdat <- make_stan_data_logistic_sens2(sub_dat_log)
+fit <- stanmod_noage$sample(
+  data = sub_sdat,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97,
+  refresh = 0
+)
+drw <- as_draws_rvars(fit$draws())
+round(quantile2(exp(drw$beta_trt[2]), c(0.025, 0.5, 0.975)), 2)
+```
+
+```{r}
+#| label: fig-18-month-epoch
+tibble(
+  epoch = seq_len(length(drw$gamma_epoch)),
+  posterior = drw$gamma_epoch
+) |>
+  ggplot(aes(epoch, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+```{r}
+#| label: fig-18-month-clinic
+tibble(
+  clinic = sort(unique(dat$clinic_id)),
+  posterior = drw$gamma_clinic
+) |>
+  ggplot(aes(clinic, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+## 48-month
+
+```{r}
+#| label: fit-48-month
+sub_dat_log <- dat_log |>
+  filter(age == 6)
+sub_sdat <- make_stan_data_logistic_sens2(sub_dat_log)
+fit <- stanmod_noage$sample(
+  data = sub_sdat,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 1250,
+  adapt_delta = 0.97,
+  refresh = 0
+)
+drw <- as_draws_rvars(fit$draws())
+round(quantile2(exp(drw$beta_trt[2]), c(0.025, 0.5, 0.975)), 2)
+```
+
+```{r}
+#| label: fig-48-month-epoch
+tibble(
+  epoch = seq_len(length(drw$gamma_epoch)),
+  posterior = drw$gamma_epoch
+) |>
+  ggplot(aes(epoch, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
+
+```{r}
+#| label: fig-48-month-clinic
+tibble(
+  clinic = sort(unique(dat$clinic_id)),
+  posterior = drw$gamma_clinic
+) |>
+  ggplot(aes(clinic, ydist = posterior)) +
+  stat_pointinterval(
+    point_size = 1.5,
+    .width = c(0.8, 0.95)
+  ) +
+  geom_hline(yintercept = 0, linetype = 2)
+```
