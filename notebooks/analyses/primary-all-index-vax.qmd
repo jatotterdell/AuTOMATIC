@@ -81,7 +81,8 @@ dat <- dat_all |>
   arrange(date_vax_due) |>
   mutate(
     id = seq_len(n()),
-    parent = as.numeric(fct_inorder(parent_id)),
+    rand = as.numeric(factor(rand_list_id)),
+    parent = as.numeric(factor(rand_id)),
     agegrp = as.numeric(factor(age)),
     clinic = as.numeric(factor(clinic_id)),
     epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
@@ -1260,17 +1261,23 @@ fdat5 <- readRDS(file.path(out_mods, "primary-model-all-index-sens5-data.rds"))
 drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
 loo5 <- fit5$loo()
 
+fit6 <- readRDS(file.path(out_mods, "primary-model-all-index-sens6.rds"))
+fdat6 <- readRDS(file.path(out_mods, "primary-model-all-index-sens6-data.rds"))
+drws6 <- as_draws_rvars(fit6$draws(c("beta_trt", "beta_age", "gamma_clinic", "gamma_epoch")))
+
 drws <- add_draw_lor(drws, fdat)
 drws2 <- add_draw_lor(drws2, fdat2)
 drws3 <- add_draw_lor(drws3, fdat3)
 drws4 <- add_draw_lor(drws4, fdat4)
 drws5 <- add_draw_lor(drws5, fdat5)
+drws6 <- add_draw_lor(drws6, fdat6)
 
 rm(fit)
 rm(fit2)
 rm(fit3)
 rm(fit4)
 rm(fit5)
+rm(fit6)
 
 pdat <- arm_labels[-1, ] |>
   select(arm, tim_fac, frm_fac) |>
@@ -1344,6 +1351,7 @@ tab <- pdat |>
   tab_spanner(ends_with("Timing only"), label = "Timing only") |>
   tab_spanner(ends_with("Framing only"), label = "Framing only") |>
   tab_spanner(ends_with("Shared"), label = "Shared") |>
+  tab_spanner(ends_with("No 2-month"), label = "No 2-month") |>
   tab_options(table.font.size = "10px") |>
   opt_vertical_padding(scale = 0.25) |>
   tab_style(
