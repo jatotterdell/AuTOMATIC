@@ -72,7 +72,7 @@ source(file.path("R", "analyses", "primary", "shared.R"))
 dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 dat <- dat_all |>
-  filter(vax_index) |>
+  filter(vax_index_rand) |>
   # Some parents have duplicate "index" vaccines, presumably twins
   # just take one of them
   filter(row_number() == 1, .by = parent_id) |>
@@ -86,8 +86,11 @@ dat <- dat_all |>
   mutate(epoch = if_else(epoch > 41, 41, epoch))
 
 dat_cc <- dat_all |>
-  filter(vax_index, cc_vax == 1) |>
+  # filter(vax_index, cc_vax == 1) |>
+  filter(vax_index_rand, rand_list_id < 4) |>
   filter(row_number() == 1, .by = parent_id) |>
+  # Two "concurrent" index vaccines were much later than the others, due to SMS ineligibilities
+  filter(date_vax_due < date("2022-04-01")) |>
   arrange(date_vax_due) |>
   mutate(
     id = seq_len(n()),
@@ -95,7 +98,13 @@ dat_cc <- dat_all |>
     clinic = as.numeric(factor(clinic_id)),
     epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
   ) |>
-  mutate(epoch = if_else(epoch > 12, 12, epoch))
+  mutate(
+    epoch = case_when(
+      epoch < 2 ~ 2,
+      epoch > 14 ~ 14,
+      TRUE ~ epoch
+    ) - 1
+  )
 
 # dat_log <- dat |>
 #   select(arm, control, framing, timing, agegrp, clinic, epoch, vax_rec_ot) |>
@@ -1634,101 +1643,6 @@ ppc |>
   geom_point(aes(x = p), colour = "red", shape = 21, size = 3) +
   labs(x = "Proportion with on-time vaccination.")
 ```
-
-## Index vaccinations contemporaneous with control
-
-### Parameter summaries
-
-```{r}
-#| label: fig-posterior-summary-arm-age-specific-cc
-#| fig-cap: Posterior summaries for age-specific SMS effects.
-#| fig-width: 6
-#| fig-height: 4
-p_arm <- bind_cols(
-  arm_labels,
-  as_tibble(drws_cc[["lor"]])
-) |>
-  pivot_longer(V1:V6, names_prefix = "V", names_to = "agegrp") |>
-  mutate(agegrp = as.numeric(agegrp)) |>
-  left_join(age_label, by = "agegrp") |>
-  filter(tim_fac != "None") |>
-  ggplot(aes(xdist = exp(value), y = frm_fac)) +
-  facet_grid2(tim_fac ~ age_lab, scales = "free_x", space = "free_y", switch = "y") +
-  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
-  geom_vline(xintercept = 1, linetype = 2) +
-  labs(x = "SMS effect (odds ratio, log-scale)", y = "Assigned SMS arm") +
-  scale_y_discrete(limits = rev) +
-  scale_x_log10(breaks = c(0.5, 1, 2, 3)) +
-  theme(strip.placement = "outside", panel.border = element_rect(fill = NA))
-p_arm
-```
-
-```{r}
-#| label: fig-posterior-summary-clinic-epoch-age-specific-cc
-#| fig-cap: Posterior summaries for clinic and epoch terms.
-p_epoch <- bind_cols(
-  epoch_label_cc,
-  as_tibble(drws_cc["gamma_epoch"])
-) |>
-  ggplot(aes(xdist = exp(gamma_epoch), y = epoch_lab)) +
-  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
-  geom_vline(xintercept = 1, linetype = 2) +
-  labs(x = "Epoch effect (odds ratio, log-scale)", y = "Epoch date range") +
-  scale_y_discrete(limits = rev) +
-  scale_x_continuous(trans = "log10", breaks = c(0.5, 0.66, 0.8, 1, 1.25, 1.5, 2, 4))
-
-p_clinic <- bind_cols(
-  clinic_label_cc,
-  as_tibble(drws_cc["gamma_clinic"])
-) |>
-  ggplot(aes(xdist = exp(gamma_clinic), y = clinic_lab)) +
-  stat_pointinterval(.width = c(0.8, 0.95), point_size = 1.5) +
-  geom_vline(xintercept = 1, linetype = 2) +
-  labs(x = "Clinic effect (odds ratio, log-scale)", y = "Clinic code") +
-  scale_y_discrete(limits = rev) +
-  scale_x_continuous(trans = "log10", breaks = c(0.2, 0.5, 1, 2, 5))
-p_or_2 <- p_epoch | p_clinic
-p_or_2
-```
-
-### Posterior predictive summaries
-
-```{r}
-#| label: fig-posterior-predictive-summary-model-terms-age-specific-cc
-#| fig-cap: Posterior predictive summary for model terms.
-yppc <- posterior_predict(drws_cc_sub, standat_log_cc)
-ppc_dat <- bind_cols(dat_log_cc, tibble(yppc = yppc)) |>
-  mutate(
-    control = factor(control, levels = c(0, 1), labels = c("Intervention", "Control")),
-    age = factor(age, labels = age_label$age_lab),
-    clinic = fct_rev(factor(clinic, labels = clinic_label_cc$clinic_lab)),
-    epoch = factor(epoch, label = epoch_label_cc$epoch_lab)
-  )
-p1 <- ppc_plot(ppc_dat, arm) + labs(y = "Arm") + scale_y_continuous(breaks = 0:12)
-p2 <- ppc_plot(ppc_dat, age) + labs(y = "Age")
-p3 <- ppc_plot(ppc_dat, epoch) + labs(y = "Epoch")
-p4 <- ppc_plot(ppc_dat, clinic) + labs(y = "Clinic")
-g1 <- (p1 | p2) +
-  plot_layout(guides = "collect")
-g2 <- (p3 | p4) +
-  plot_layout(guides = "collect")
-g <- (g1 / g2) + plot_layout(heights = c(2, 5), guides = "collect")
-g
-```
-
-```{r}
-#| label: fig-posterior-predictive-age-arm-age-specific-cc
-#| fig-cap: Posterior predictive summary by arm and age cells.
-ppc <- ppc_summary(ppc_dat, age, arm)
-ppc |>
-  ggplot(aes(xdist = p_ppc, y = arm)) +
-  facet_wrap(~age) +
-  stat_interval() +
-  geom_point(aes(x = p), colour = "red", shape = 21, size = 3) +
-  scale_y_continuous("Arm", breaks = 0:12) +
-  labs(x = "Proportion with on-time vaccination.")
-```
-
 
 ## Reduced Model Results - Age-varying shared intervention
 
