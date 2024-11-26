@@ -784,7 +784,6 @@ make_model_no_interaction_data <- function(dat_tte, tt_seq, k, tt = 1) {
 }
 
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
-stanmod2 <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-prior-2.stan"))
 
 # SECONDARY OUTCOME ----
 
