@@ -323,7 +323,7 @@ dat_index_tte_noframing <- dat_index |>
   summarise(n = n(), y = sum(y), .groups = "drop")
 
 dat_index_cc_tte <- dat_index_cc |>
-  select(id, arm, control, framing, timing, agegrp, clinic, vax_rec_ot, tt_vax_cens) |>
+  select(id, arm, control, framing, timing, agegrp, rand_list_id, clinic, vax_rec_ot, tt_vax_cens) |>
   mutate(
     age = agegrp,
     event = vax_rec_ot,
@@ -341,11 +341,11 @@ dat_index_cc_tte <- dat_index_cc |>
     ),
     y = as.integer(ttec == time) * event
   ) |>
-  group_by(arm, arm_active, age, control, framing, timing, clinic, time) |>
+  group_by(arm, arm_active, age, control, rand_list_id, framing, timing, clinic, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
 
 dat_index_cc_tte_any <- dat_index_cc |>
-  select(id, arm, control, framing, timing, agegrp, clinic, vax_rec_ot, tt_vax_cens) |>
+  select(id, arm, control, framing, timing, agegrp, rand_list_id, clinic, vax_rec_ot, tt_vax_cens) |>
   mutate(
     age = agegrp,
     event = vax_rec_ot,
@@ -363,11 +363,11 @@ dat_index_cc_tte_any <- dat_index_cc |>
     ),
     y = as.integer(ttec == time) * event
   ) |>
-  group_by(arm_active, age, control, clinic, time) |>
+  group_by(arm_active, age, control, rand_list_id, clinic, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
 
 dat_index_cc_tte_noframing <- dat_index_cc |>
-  select(id, arm, control, framing, timing, agegrp, clinic, vax_rec_ot, tt_vax_cens) |>
+  select(id, arm, control, framing, timing, agegrp, rand_list_id, clinic, vax_rec_ot, tt_vax_cens) |>
   mutate(
     age = agegrp,
     event = vax_rec_ot,
@@ -385,7 +385,7 @@ dat_index_cc_tte_noframing <- dat_index_cc |>
     ),
     y = as.integer(ttec == time) * event
   ) |>
-  group_by(arm_active, age, control, timing, clinic, time) |>
+  group_by(arm_active, age, control, rand_list_id, timing, clinic, time) |>
   summarise(n = n(), y = sum(y), .groups = "drop")
 
 
@@ -784,74 +784,128 @@ make_model_no_interaction_data <- function(dat_tte, tt_seq, k, tt = 1) {
 }
 
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
+stanmod_rnd <- cmdstan_model(file.path("stan", "secondary", "secondary-model-rand.stan"))
 
 # SECONDARY OUTCOME ----
 
 ## Full Model ----
 
-dd <- make_model_data(dat_index_tte, tte_seq, 8, 15)
-dd$epoch <- dat_index_tte$epoch
-dd$N_epochs <- max(dat_index_tte$epoch)
-dd$sd_epoch <- 1
+# dd <- make_model_data(dat_index_tte, tte_seq, 8, 15)
+# dd$epoch <- dat_index_tte$epoch
+# dd$N_epochs <- max(dat_index_tte$epoch)
+# dd$sd_epoch <- 1
 
-out_dir <- file.path("out", "time-to-event", "models", "index-full")
+# out_dir <- file.path("out", "time-to-event", "models", "index-full")
+# dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# fit <- stanmod$sample(
+#   data = dd,
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 500,
+#   adapt_delta = 0.95,
+#   refresh = 10,
+#   output_dir = out_dir,
+#   output_basename = "index-full"
+# )
+# fit$save_object(file.path(out_dir, "secondary-tte-model-age-specific-index.rds"))
+# saveRDS(dd, file.path(out_dir, "secondary-tte-model-age-specific-index-data.rds"))
+
+# # Shared effect model ----
+
+# dd_shared <- make_model_all_shared_data(dat_index_tte_any, tte_seq, 8, 15)
+# dd_shared$epoch <- dat_index_tte_any$epoch
+# dd_shared$N_epochs <- max(dd_shared$epoch)
+# dd_shared$sd_epoch <- 1
+
+# out_dir <- file.path("out", "time-to-event", "models", "index-shared")
+# dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# fit <- stanmod$sample(
+#   data = dd_shared,
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 500,
+#   adapt_delta = 0.95,
+#   refresh = 10,
+#   output_dir = out_dir,
+#   output_basename = "index-shared"
+# )
+# fit$save_object(
+#   file.path(out_dir, "secondary-tte-model-age-specific-index-shared.rds")
+# )
+# saveRDS(
+#   dd_shared,
+#   file.path(out_dir, "secondary-tte-model-age-specific-index-shared-data.rds")
+# )
+
+# # Shared timing effect ----
+
+# dd_shared <- make_model_timing_shared_data(dat_index_tte_noframing, tte_seq, 8, 15)
+# dd_shared$sd_trt <- rep(2.5, 3)
+# dd_shared$epoch <- dat_index_tte_noframing$epoch
+# dd_shared$N_epochs <- max(dd_shared$epoch)
+# dd_shared$sd_epoch <- 1
+
+# out_dir <- file.path("out", "time-to-event", "models", "index-timing")
+# dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# fit <- stanmod$sample(
+#   data = dd_shared,
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 500,
+#   adapt_delta = 0.96,
+#   refresh = 10,
+#   output_dir = out_dir,
+#   output_basename = "index-timing"
+# )
+# fit$save_object(
+#   file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing.rds")
+# )
+# saveRDS(
+#   dd_shared,
+#   file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing-data.rds")
+# )
+
+# # No interaction ----
+# dd <- make_model_no_interaction_data(dat_index_tte, tte_seq, 8, 15)
+# dd$epoch <- dat_index_tte$epoch
+# dd$N_epochs <- 10
+# dd$sd_epoch <- 1
+
+# out_dir <- file.path("out", "time-to-event", "models", "index-no-interaction")
+# dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# fit <- stanmod$sample(
+#   data = dd,
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 500,
+#   adapt_delta = 0.95,
+#   refresh = 10,
+#   output_dir = out_dir,
+#   output_basename = "index-no-interaction"
+# )
+# fit$save_object(file.path(out_dir, "secondary-tte-model-age-specific-index-no-interaction.rds"))
+# saveRDS(dd, file.path(out_dir, "secondary-tte-model-age-specific-index-no-interaction-data.rds"))
+
+
+# Contemporaneous with control ----
+
+## Any effect ----
+dd_shared_rnd <- make_model_all_shared_data(dat_index_cc_tte_any, tte_seq, 8, 15)
+dd_shared_rnd$epoch <- dat_index_cc_tte_any$rand_list_id
+dd_shared_rnd$N_epochs <- max(dat_index_cc_tte_any$rand_list_id)
+dd_shared_rnd$sd_epoch <- 1
+out_dir <- file.path("out", "time-to-event", "models", "index-shared-cc")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod$sample(
-  data = dd,
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 500,
-  adapt_delta = 0.95,
-  refresh = 10,
-  output_dir = out_dir,
-  output_basename = "index-full"
-)
-fit$save_object(file.path(out_dir, "secondary-tte-model-age-specific-index.rds"))
-saveRDS(dd, file.path(out_dir, "secondary-tte-model-age-specific-index-data.rds"))
-
-# Shared effect model ----
-
-dd_shared <- make_model_all_shared_data(dat_index_tte_any, tte_seq, 8, 15)
-dd_shared$epoch <- dat_index_tte_any$epoch
-dd_shared$N_epochs <- max(dd_shared$epoch)
-dd_shared$sd_epoch <- 1
-
-out_dir <- file.path("out", "time-to-event", "models", "index-shared")
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod$sample(
-  data = dd_shared,
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 500,
-  adapt_delta = 0.95,
-  refresh = 10,
-  output_dir = out_dir,
-  output_basename = "index-shared"
-)
-fit$save_object(
-  file.path(out_dir, "secondary-tte-model-age-specific-index-shared.rds")
-)
-saveRDS(
-  dd_shared,
-  file.path(out_dir, "secondary-tte-model-age-specific-index-shared-data.rds")
-)
-
-# Shared timing effect ----
-
-dd_shared <- make_model_timing_shared_data(dat_index_tte_noframing, tte_seq, 8, 15)
-dd_shared$sd_trt <- rep(2.5, 3)
-dd_shared$epoch <- dat_index_tte_noframing$epoch
-dd_shared$N_epochs <- max(dd_shared$epoch)
-dd_shared$sd_epoch <- 1
-
-out_dir <- file.path("out", "time-to-event", "models", "index-timing")
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod$sample(
-  data = dd_shared,
+fit <- stanmod_rnd$sample(
+  data = dd_shared_rnd,
   seed = 98157,
   chains = 8,
   parallel_chains = 8,
@@ -860,74 +914,27 @@ fit <- stanmod$sample(
   adapt_delta = 0.96,
   refresh = 10,
   output_dir = out_dir,
-  output_basename = "index-timing"
-)
-fit$save_object(
-  file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing.rds")
-)
-saveRDS(
-  dd_shared,
-  file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing-data.rds")
-)
-
-# No interaction ----
-dd <- make_model_no_interaction_data(dat_index_tte, tte_seq, 8, 15)
-dd$epoch <- dat_index_tte$epoch
-dd$N_epochs <- 10
-dd$sd_epoch <- 1
-
-out_dir <- file.path("out", "time-to-event", "models", "index-no-interaction")
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod$sample(
-  data = dd,
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 500,
-  adapt_delta = 0.95,
-  refresh = 10,
-  output_dir = out_dir,
-  output_basename = "index-no-interaction"
-)
-fit$save_object(file.path(out_dir, "secondary-tte-model-age-specific-index-no-interaction.rds"))
-saveRDS(dd, file.path(out_dir, "secondary-tte-model-age-specific-index-no-interaction-data.rds"))
-
-
-# Contemporaneous with control ----
-
-## Any effect ----
-dd_shared_noepoch <- make_model_all_shared_data(dat_index_cc_tte_any, tte_seq, 8, 15)
-out_dir <- file.path("out", "time-to-event", "models", "index-shared-cc")
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod_noepoch$sample(
-  data = dd_shared_noepoch,
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 500,
-  adapt_delta = 0.98,
-  refresh = 10,
-  output_dir = out_dir,
   output_basename = "index-shared-cc"
 )
 fit$save_object(
   file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared.rds")
 )
 saveRDS(
-  dd_shared_noepoch,
+  dd_shared_rnd,
   file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-data.rds")
 )
 
 ## Shared timing effect ----
-dd_shared_noepoch <- make_model_timing_shared_data(dat_index_cc_tte_noframing, tte_seq, 8, 15)
-dd_shared_noepoch$sd_trt <- rep(2.5, 3)
-dd_shared_noepoch$sd_time <- 1
+dd_shared_rnd <- make_model_timing_shared_data(dat_index_cc_tte_noframing, tte_seq, 8, 15)
+dd_shared_rnd$sd_trt <- rep(2.5, 3)
+dd_shared_rnd$sd_time <- 1
+dd_shared_rnd$epoch <- dat_index_cc_tte_noframing$rand_list_id
+dd_shared_rnd$N_epochs <- max(dat_index_cc_tte_noframing$rand_list_id)
+dd_shared_rnd$sd_epoch <- 1
 out_dir <- file.path("out", "time-to-event", "models", "index-timing-cc")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod_noepoch$sample(
-  data = dd_shared_noepoch,
+fit <- stanmod_rnd$sample(
+  data = dd_shared_rnd,
   seed = 98157,
   chains = 8,
   parallel_chains = 8,
@@ -942,45 +949,51 @@ fit$save_object(
   file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-timing.rds")
 )
 saveRDS(
-  dd_shared_noepoch,
+  dd_shared_rnd,
   file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-shared-timing-data.rds")
 )
 
 ## No interaction ----
-dd_noepoch <- make_model_no_interaction_data(dat_index_cc_tte, tte_seq, 8, 15)
+dd_rnd <- make_model_no_interaction_data(dat_index_cc_tte, tte_seq, 8, 15)
+dd_rnd$epoch <- dat_index_cc_tte$rand_list_id
+dd_rnd$N_epochs <- max(dat_index_cc_tte$rand_list_id)
+dd_rnd$sd_epoch <- 1
 out_dir <- file.path("out", "time-to-event", "models", "index-no-interaction-cc")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod_noepoch$sample(
-  data = dd_noepoch,
+fit <- stanmod_rnd$sample(
+  data = dd_rnd,
   seed = 98157,
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
   iter_sampling = 500,
-  adapt_delta = 0.95,
+  adapt_delta = 0.96,
   refresh = 10,
   output_dir = out_dir,
   output_basename = "index-no-interaction-cc"
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-no-interaction.rds"))
-saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-no-interaction-data.rds"))
+saveRDS(dd_rnd, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-no-interaction-data.rds"))
 
 
 ## Full model ----
-dd_noepoch <- make_model_data(dat_index_cc_tte, tte_seq, 8, 15)
+dd_rnd <- make_model_data(dat_index_cc_tte, tte_seq, 8, 15)
+dd_rnd$epoch <- dat_index_cc_tte$rand_list_id
+dd_rnd$N_epochs <- max(dat_index_cc_tte$rand_list_id)
+dd_rnd$sd_epoch <- 1
 out_dir <- file.path("out", "time-to-event", "models", "index-full-cc")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-fit <- stanmod_noepoch$sample(
-  data = dd_noepoch,
+fit <- stanmod_rnd$sample(
+  data = dd_rnd,
   seed = 98157,
   chains = 8,
   parallel_chains = 8,
   iter_warmup = 500,
   iter_sampling = 500,
-  adapt_delta = 0.95,
+  adapt_delta = 0.96,
   refresh = 10,
   output_dir = out_dir,
   output_basename = "index-full-cc"
 )
 fit$save_object(file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch.rds"))
-saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-data.rds"))
+saveRDS(dd_rnd, file.path(out_mods, "secondary-tte-model-age-specific-index-cc-no-epoch-data.rds"))
