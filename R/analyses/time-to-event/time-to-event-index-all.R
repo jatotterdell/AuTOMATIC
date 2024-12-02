@@ -279,23 +279,23 @@ dd$sd_epoch <- 1
 # saveRDS(dd_noepoch, file.path(out_mods, "secondary-tte-model-age-specific-index-all-no-epoch-data.rds"))
 
 # # Primary ----
-# dir.create(file.path(out_mods, "tte-index-all"), showWarnings = FALSE)
-# fit <- stanmod$sample(
-#   data = dd,
-#   output_dir = file.path(out_mods, "tte-index-all"),
-#   seed = 98157,
-#   chains = 8,
-#   parallel_chains = 8,
-#   iter_warmup = 500,
-#   iter_sampling = 500,
-#   adapt_delta = 0.95,
-#   refresh = 1
-# )
-# saveRDS(dd, file.path(out_mods, "tte-index-all", "data.rds"))
-# fit$save_output_files(file.path(out_mods, "tte-index-all"))
-# fit$save_metric_files(file.path(out_mods, "tte-index-all"))
-# fit$save_data_file(file.path(out_mods, "tte-index-all"))
-# fit$save_config_files(file.path(out_mods, "tte-index-all"))
+out_dir <- file.path("out", "time-to-event", "models", "index-all-full")
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+fit <- stanmod$sample(
+  data = dd,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.95,
+  refresh = 1,
+  output_dir = out_dir,
+  output_basename = "index-all-full"
+)
+fit$save_object(file.path(out_dir, "index-all-full.rds"))
+fit$save_data_file(out_dir, "index-all-full-data", timestamp = FALSE, random = FALSE)
+saveRDS(dd, file.path(out_dir, "index-all-full-data.rds"))
 
 
 # # Age-specific effect ----
@@ -333,19 +333,19 @@ dd$sd_epoch <- 1
 # )
 
 # Timing only age-specific model ----
-dd <- make_model_timing_only_data(dat_all_tte, tte_seq, 8)
-dd$N_epochs <- max(dd$epoch)
-dd$sd_epoch <- 1
-dir.create(file.path(out_mods, "tte-index-all-varying-timing-only"), showWarnings = FALSE)
-fit <- stanmod$sample(
-  data = dd,
-  output_dir = file.path(out_mods, "tte-index-all-varying-timing-only"),
-  seed = 98157,
-  chains = 8,
-  parallel_chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 625,
-  adapt_delta = 0.95,
-  refresh = 1
-)
-fit$save_data_file(file.path(out_mods, "tte-index-all-varying-timing-only"))
+# dd <- make_model_timing_only_data(dat_all_tte, tte_seq, 8)
+# dd$N_epochs <- max(dd$epoch)
+# dd$sd_epoch <- 1
+# dir.create(file.path(out_mods, "tte-index-all-varying-timing-only"), showWarnings = FALSE)
+# fit <- stanmod$sample(
+#   data = dd,
+#   output_dir = file.path(out_mods, "tte-index-all-varying-timing-only"),
+#   seed = 98157,
+#   chains = 8,
+#   parallel_chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 625,
+#   adapt_delta = 0.95,
+#   refresh = 1
+# )
+# fit$save_data_file(file.path(out_mods, "tte-index-all-varying-timing-only"))
