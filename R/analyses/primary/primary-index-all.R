@@ -68,12 +68,13 @@ dat <- dat_all |>
     parent = as.numeric(factor(rand_id)),
     agegrp = as.numeric(factor(age)),
     clinic = as.numeric(factor(clinic_id)),
-    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1
+    epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 28 + 1,
+    msg = 1 - ctrl
   ) |>
   mutate(epoch = if_else(epoch > 41, 41, epoch))
 
 dat_log <- dat |>
-  select(parent, arm, control, framing, timing, agegrp, rand, clinic, epoch, vax_rec_ot) |>
+  select(parent, arm, msg, control, framing, timing, agegrp, rand, clinic, epoch, vax_rec_ot) |>
   rename(age = agegrp) |>
   mutate(n = 1, y = vax_rec_ot)
 standat_log <- make_stan_data_logistic(dat_log)
@@ -373,3 +374,22 @@ fit <- stanmod$sample(
 )
 fit$save_object(file.path(out_mods, "primary-model-all-index-cc-sens5.rds"))
 saveRDS(standat_log_sens5, file.path(out_mods, "primary-model-all-index-cc-sens5-data.rds"))
+
+# CHECKS ----
+
+## Variation in message effect by clinic ----
+
+mod_path_clinic <- file.path("stan", "primary", "primary-model-all-clinic-varying.stan")
+stanmod_clinic <- cmdstan_model(mod_path_clinic)
+fit <- stanmod_clinic$sample(
+  data = standat_log_sens2,
+  seed = 71245,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.97,
+  refresh = 10
+)
+fit$save_object(file.path(out_mods, "primary-model-all-index-clinic.rds"))
+saveRDS(standat_log_sens2, file.path(out_mods, "primary-model-all-index-clinic-data.rds"))
