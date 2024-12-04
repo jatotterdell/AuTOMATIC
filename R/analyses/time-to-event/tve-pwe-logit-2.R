@@ -30,7 +30,7 @@ dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs"))
 dat_all <- left_join(dat_all, arm_labels, by = c("rand" = "randomisation_outcome"))
 
 dat_index <- dat_all |>
-  filter(vax_index) |>
+  filter(vax_index_rand) |>
   filter(row_number() == 1, .by = parent_id) |>
   # filter(clinic_id != "TRT") |>
   select(
@@ -100,29 +100,40 @@ a0 <- priors |>
   select(-interval) |>
   as.matrix()
 
-Xdes <- rbind(0, kronecker(diag(1, 3), cbind(1, bayestestR::contr.equalprior(4))))
-X <- Xdes[as.numeric(datsplt$arm_tv), ]
 b_des <- outer(brks[-length(brks)], rep(c(-15, -1, 6), each = 4), ">=") * 1
+b_des <- outer(brks[-length(brks)], c(-15, -1, 6), ">=") * 1
 
-sdat <- list(
-  N = nrow(X),
-  K = ncol(X),
-  J = nrow(a0),
-  A = ncol(a0),
-  M_epoch = max(datsplt$epoch),
-  M_site = max(datsplt$clinic),
-  v = datsplt$e,
-  X = X,
-  interval = as.numeric(datsplt$interval),
-  log_exposure = log(datsplt$exposure),
-  age = datsplt$age,
-  site = datsplt$clinic,
-  epoch = datsplt$epoch,
-  a0 = a0,
-  b0 = matrix(1, nrow(a0), ncol(a0)),
-  b_sd = rep(1, ncol(X)),
-  b_des = b_des
-)
+# Various model design matrices
+Xdes_full <- rbind(0, kronecker(diag(1, 3), cbind(1, bayestestR::contr.equalprior(4))))
+Xdes_noint <- rbind(0, cbind(kronecker(diag(1, 3), rep(1, 4)), kronecker(rep(1, 3), bayestestR::contr.equalprior(4))))
+Xdes_shared <- rbind(0, kronecker(diag(1), rep(1, 12)))
+Xdes_timing <- rbind(0, kronecker(diag(1, 3), rep(1, 4)))
+
+Xfull <- Xdes_full[as.numeric(datsplt$arm_tv), ]
+Xnoint <- Xdes_noint[as.numeric(datsplt$arm_tv), ]
+Xshared <- Xdes_shared[as.numeric(datsplt$arm_tv), , drop = FALSE]
+Xtiming <- Xdes_timing[as.numeric(datsplt$arm_tv), , drop = FALSE]
+
+prepare_stan_dat <- function(datsplt, X) {
+  n_age <- length(table(datsplt$age))
+  list(
+    N = nrow(X),
+    K = ncol(X),
+    J = length(brks) - 1,
+    A = n_age,
+    M_epoch = max(datsplt$epoch),
+    M_site = max(datsplt$clinic),
+    v = datsplt$e,
+    X = X,
+    interval = as.numeric(datsplt$interval),
+    log_exposure = log(datsplt$exposure),
+    age = datsplt$age,
+    site = datsplt$clinic,
+    epoch = datsplt$epoch,
+    b_sd = rep(1, ncol(X)),
+    b_des = b_des
+  )
+}
 
 # Continuous-time piecewise-constant-hazard ----
 ## No time-varying effect
@@ -158,7 +169,9 @@ sfit_tve <- smod_tve$sample(
 )
 
 # Discrete-time logistic-hazard ----
+
 ## No time-varying effect
+sdat <- prepare_stan_dat(datsplt, Xtiming)
 smod_lh <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard.stan"))
 out_dir_lh <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "logistic")
 dir.create(out_dir_lh, recursive = TRUE, showWarnings = FALSE)
@@ -190,6 +203,23 @@ sfit_lh_tve <- smod_lh_tve$sample(
   output_basename = "tve-logistic"
 )
 
+## Time-varying age effect
+smod_lh_tve_age <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard-tve-age.stan"))
+out_dir_tve_age <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "tve-logistic-age")
+dir.create(out_dir_tve_age, recursive = TRUE, showWarnings = FALSE)
+sfit_lh_tve <- smod_lh_tve_age$sample(
+  data = sdat,
+  chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  refresh = 10,
+  adapt_delta = 0.9,
+  seed = 27191,
+  output_dir = out_dir_tve,
+  output_basename = "tve-logistic-age"
+)
+
+b <- as_draws_rvars(sfit_lh_tve$draws("b"))$b
 
 # ALL SMS ELIGIBLE OCCASIONS ----
 

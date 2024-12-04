@@ -11,8 +11,6 @@ data {
   array[N] int<lower=1> age; // age indicator
   array[N] int<lower=1> site; // site indicator
   array[N] int<lower=1> epoch; // epoch indicator
-  matrix[J, A] a0;
-  matrix[J, A] b0;
   vector[K] b_sd; // prior for design coefficient parameters
 }
 transformed data {
@@ -44,7 +42,7 @@ model {
   vector[N] eta = X * b + gamma_site[site] + gamma_epoch[epoch];
   for (n in 1 : N) {
     eta[n] += logit_lambda[interval[n], 2];
-    if(age[n] != 2) {
+    if (age[n] != 2) {
       eta[n] += logit_lambda[interval[n], age[n]];
     }
   }

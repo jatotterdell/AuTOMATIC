@@ -11,8 +11,6 @@ data {
   array[N] int<lower=1> age; // age indicator
   array[N] int<lower=1> site; // site indicator
   array[N] int<lower=1> epoch; // epoch indicator
-  matrix[J, A] a0;
-  matrix[J, A] b0;
   vector[K] b_sd; // prior for design coefficient parameters
   array[J] vector[K] b_des; // time-varying design
 }

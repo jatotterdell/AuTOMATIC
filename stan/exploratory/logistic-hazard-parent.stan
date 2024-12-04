@@ -13,8 +13,6 @@ data {
   array[N] int<lower=1> site; // site indicator
   array[N] int<lower=1> epoch; // epoch indicator
   array[N] int<lower=1> parent; // parent indicator
-  matrix[J, A] a0;
-  matrix[J, A] b0;
   vector[K] b_sd; // prior for design coefficient parameters
 }
 transformed data {
