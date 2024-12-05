@@ -161,6 +161,14 @@ Jithendralal Nair
 
 ::::
 
+::: {.notes}
+
+Discussing results from AuTOMATIC trial, also some background about the design and implementation.
+
+Many contributors over the years, in particular Grace who managed the project, and the developers, Ian Peters at SmartVax, Grahame Bowland, and Gary Browne.
+
+:::
+
 # Background
 
 ## Background and study design
@@ -168,7 +176,7 @@ Jithendralal Nair
 - Under-vaccination and delayed vaccination increases the risk of infectious disease outbreaks
 - The complicated timing of some vaccine doses in the childhood schedule might mean that some parents may simply be unaware that a vaccine is due or overdue
 - Simply reminding parents when vaccines are due using SMS may be one strategy to increase uptake
-- The effectiveness of an SMS reminder may logically depend on factors such as who sends the message, the framing of the message, and the timing of message relative to when the vaccine is due
+- The effectiveness of an SMS reminder may depend on factors such as who sends the message, the framing of the message, and the timing of message relative to when the vaccine is due
 
 ## Objectives and outcomes
 
@@ -176,54 +184,23 @@ Jithendralal Nair
 
 Vaccination timeliness:
 
--   "on-time" vaccination (no later than 28 days after scheduled due date)
--   relative (to scheduled due date) day of vaccination
+-   day 28 vaccination status ("on-time" vaccination no later than 28 days after scheduled due date)
+-   relative day of vaccination (from scheduled due date)
 
 ::: {.fragment}
 
 Questions of interest:
 
 -   does *a message* prompt improve timeliness of vaccination compared to no message?
--   does *a particular type of message* improve timeliness?
+-   does *a particular type of message* improve timeliness compared to no message?
     -   when should the message be sent?
     -   what should be the content of the message?
--   is *a particular type of message* better than other types?
--   is message effect dependent on infant age?
+-   is *a particular type of message* better than other message types?
+-   is the effect of a message dependent on infant age?
     -   parents aware of schedule or more motivated for younger infant vaccinations
-    -   message prompt more useful for older ages?
+    -   message prompt more beneficial for later ages?
 
 :::
-
-## SmartVax and middleware
-
-SmartVax:
-
--   a vaccine safety initiative originally developed by general practitioner (GP) Dr Alan Leeb (Perth, Western Australia) to monitor adverse reactions following vaccination
--   interrogates the GP practice clinical record database (e.g. Best Practice™ or Medical Director™)
--   identify children registered with practice who were age-eligible for a routine childhood vaccine dose
--   automate the sending of a personalised SMS reminder to the parent from the clinic
--   no message sent if vaccination already received prior to scheduled send date
--   to be eligible for all available messages vaccination received no earlier than 14 days before scheduled date
-  
-Middleware:
-
--   generates (daily) random message allocation for newly encountered parents and stores for use on future encounters
--   extracts (daily) SmartVax data into REDCap study database
--   run scheduled interim analyses and update message target allocations
-
-## Data Extraction
-
-- child ID
-- parent ID
-- site ID
-- vaccine due date
-- current eligible vaccination (2, 4, 6, 12, 18, or 48-months of age)
-- randomly assigned message
-- intended SMS send date
-- date of vaccine receipt
-- product name of vaccine
-- SMS delivery failure
-- opt out of messages
 
 ## Message template
 
@@ -233,13 +210,64 @@ Middleware:
 
 ![](sms-interventions.png)
 
+## SmartVax, middleware, REDCap
+
+::: {.fragment}
+
+SmartVax:
+
+-   a vaccine safety initiative originally developed by general practitioner (GP) Dr Alan Leeb (Perth, Western Australia) to monitor adverse reactions following vaccination via automated SMS reminders
+-   interrogates the GP practice clinical record database (e.g. Best Practice™ or Medical Director™)
+-   identify children registered with practice who were age-eligible for a routine childhood vaccine dose
+-   automate the sending of a personalised SMS reminder to the parent from the clinic
+-   check when vaccine has been received
+-   no message sent if vaccination already received prior to scheduled send date
+-   to be eligible for all available messages vaccination received no earlier than 14 days before scheduled date
+
+:::
+
+::: {.fragment}
+
+Middleware:
+
+-   generates (daily) random message allocation for newly encountered parents and stores for use on future encounters
+-   extracts (daily) SmartVax data into REDCap study database for longitudinal follow-up
+-   run scheduled interim analyses and update message target allocations
+
+:::
+
+::: {.notes}
+
+Setup to be largely automated using SmartVax and some bespoke software.
+
+:::
+
+## Data Extraction
+
+- child ID
+- parent ID
+- site ID
+- randomly assigned message
+- current eligible scheduled vaccination (2, 4, 6, 12, 18, or 48-months of age)
+- vaccine due date
+- intended SMS send date
+- date of vaccine receipt at site
+- product name of vaccine
+- SMS delivery failure
+- opt out of messages
+
+
+
 ## Randomisation
 
 -   initial target allocations:
     -   no message (control) $1/5$
     -   each of the 12 message types $1/15$
         -   $1/5$ to each message framing
-        -   $4/15$ to each message timing
+        -   $4/15$ to each message timing-  
+
+::: {.fragment}
+
 -   response adaptive randomisation following scheduled interim analyses
     -   fixed 1/5 allocation to no messsage arm
     -   direct remaining 4/5 towards the "best" message type under the assumed model
@@ -247,27 +275,40 @@ Middleware:
     -   at least one message combination "better" than no message
     -   on average, a message is "better" than no message
 
+:::
+
 ## Interim analyses and adaptations
 
 - primarily consider *index vaccinations* (first eligible intervention occasion for each parent)
-- primary outcome of day 28 (from due date) vaccination status
+- primary outcome of day 28 (from due date) vaccination status (received or not)
 - first analysis after 1,500 index vaccinations available
   - additional analysis every 500 up to 10,000 parents
-- automated R script
+
+::: {.fragment}
+
+- automated R script checks current index vaccination numbers, and when appropriate
   -  runs model
   -  stores analysis results
-  -  evaluates decision criteria
+  -  evaluates decision rules
   -  updates target allocations to message types
+
+:::
+
+::: {.fragment}
+
 -  decision rules
    -  stop assignment to any message type that is (probably) worse than no message
    -  stop assignment to no message arm if
       -  on average a message is better than no message
       -  a specific message type is better than no message
+   -  stop altogether if a single best message type identified
 -  review results with independent stats monitoring group
+
+:::
 
 # Sample summaries
 
-## Parents and scheduled vaccinations
+## Parents and scheduled vaccinations {.smaller}
 
 There were 
 
@@ -279,9 +320,6 @@ There were
 
 ```{r}
 #| label: parents-randomised
-#| fig-cap-location: top
-#| fig-cap: Cumulative number of parents randomised and scheduled vaccinations
-#| fig-width: 12
 
 pdat_rnd <- dat_rnd |>
   count(date = rand_date) |>
@@ -315,7 +353,7 @@ p1 | p2
 #| fig-cap-location: top
 #| fig-cap: |
 #|    Number of scheduled vaccinations by age (months) and clinic.
-#|    Light grey bars give total vaccinations, and dark grey bars *index* vaccinations.
+#|    Light grey bars indicate total scheduled vaccinations, and dark grey bars *index* vaccinations.
 pdat_age_all <- dat_all_eligible |>
   count(age) |>
   mutate(p = n / sum(n))
@@ -596,6 +634,14 @@ tab
 :::
 
 ::: {.notes}
+Top row gives empirical hazard by vaccination age, that is, the proportion of infants vaccinated on that day, amongst those who have not yet been vaccinated.
+
+Second row shows the cumulative proportion vaccinated by day.
+
+This excludes early vaccinations, so many 2-month vaccinations have already been received earlier than 14 days before the scheduled due date, so the 40% is amongst only those not vaccinated early.
+
+Generally, proportion vaccinated by day 28 lower than anticipated. Main study limitation is that we are only able to obtain receipt of vaccination at participating clincs. Infants vaccinated elsewhere will have no record of vaccination. These are proportion of scheduled vaccinations who are vaccinated by day 28 at the source site.
+
 We could extend time beyond 28 days after vaccination, and if we do so, *vaccinations* do continue to increase, but none of these satisfy our "on-time" criteria.
 
 Additionally, if we were to analyse occurences beyond 28 days, I feel we would need to consider time-varying effects: a message reminder on day 0 probably affects the hazard for a few weeks, but I wouldn't expect it to still be affecting the hazard on day 100, or day 120, etc. Simpler to restrict to the timing we consider relevant.
@@ -626,6 +672,8 @@ $$
 
 where $X$ is saturated treatment design matrix.
 
+::: {.fragment}
+
 Alternative assumptions for $X$ design:
 
 - no interaction between timing and framing
@@ -633,14 +681,27 @@ Alternative assumptions for $X$ design:
 - no differential effect due to timing ("framing effect" only)
 - no differential effect due to framing or timing ("shared effect" only)
 
+Secondary: consider all scheduled vaccinations, not only index.
+
 :::
 
+:::
+
+::: {.notes}
+
+Primary outcome was day 28 vaccination status. Primary outcome was logistic regression adjusting for age, clinic, and calendar time.
+
+Full model assumed a saturated design for treatment effects, with 13 parameters governing the 13 message types (including no message). Reduced designs were also considered.
+
+Priamry analysis considered only index vaccnations (first SMS eligible encounter for each parent), subsequent considered all scheduled vaccinations (all SMS eligible encounters).
+
+:::
 
 ## Why did we drop the no message arm?
 
 ::: {style="font-size: 75%;"}
 
-> Primary outcome (day 28 vaccination status) restricted to the first 3 cohorts (those parents who were randomised before the control arm had been dropped) and their index vaccinations
+> Primary outcome (day 28 vaccination status) restricted to the first 3 cohorts (those parents who were randomised before the control arm had been dropped) and their index vaccinations (3,191)
 
 :::
 
@@ -826,6 +887,8 @@ fig
 ::::
 
 ::: {.notes}
+- table and figure report conditional odds ratios for the effect of each message type
+- these are reported for the full model and reduced models
 - no matter which model we might have chosen to assume, we would have dropped the no message arm for all but the most extreme thresholds
 - the actual threshold at the time of analysis was 0.997.
   - we get into the realm of monte carlo error, so no need to be so precise here
@@ -833,7 +896,7 @@ fig
 
 ## Why did we drop the no message arm?
 
-> Difference in proportion vaccinated on-time for "typical" clinic ($\gamma_c=0$), simple average over all ages
+> Difference in proportion vaccinated by day 28 for "typical" clinic ($\gamma_c=0$), simple average over all ages
 
 ```{r}
 #| label: cc-analysis-prep-prob
@@ -1001,7 +1064,7 @@ fig
 
 ## All index vaccinations: message effects
 
-> Day 28 vaccination status for *all* index vaccinations (first SMS eligible occasion all parents)
+> Day 28 vaccination status for *all* index vaccinations (first SMS eligible occasion all parents) (9,933)
 
 
 ```{r}
@@ -1137,7 +1200,7 @@ tab
 
 ## All index vaccinations: message effects
 
-> Day 28 vaccination status for *all* index vaccinations (first SMS eligible occasion all parents)
+> Difference in proportion vaccinated by day 28 for "typical" clinic ($\gamma_c=0$), simple average over all ages
 
 ```{r}
 #| label: analysis-prep-prob
@@ -1233,15 +1296,15 @@ tab <- pdat |>
   tab_font() |>
   tab_options(table.font.size = "18px") |>
   opt_vertical_padding(scale = 0.25) |>
-  tab_style(
-    style = cell_fill(color = "yellow", alpha = 0.1),
-    location = list(
-      cells_body(columns = 3:6, rows = 13),
-      cells_body(columns = 7:10, rows = 11:13),
-      cells_body(columns = 11:14, rows = 10),
-      cells_body(columns = 19:22, rows = 1)
-    )
-  ) |>
+  # tab_style(
+  #   style = cell_fill(color = "yellow", alpha = 0.1),
+  #   location = list(
+  #     cells_body(columns = 3:6, rows = 13),
+  #     cells_body(columns = 7:10, rows = 11:13),
+  #     cells_body(columns = 11:14, rows = 10),
+  #     cells_body(columns = 19:22, rows = 1)
+  #   )
+  # ) |>
   tab_style(
     style = cell_text(style = "italic"),
     location = cells_row_groups()
@@ -1441,7 +1504,7 @@ p1 | (p2 / p3)
 
 ## All SMS eligible vaccination occasions: message effects
 
-> Day 28 vaccination status for *all* SMS eligible occasions (not just index vaccinations)
+> Day 28 vaccination status for *all* SMS eligible occasions (not just index vaccinations) (21,499)
 
 ```{r}
 #| label: all-index-analysis-prep
@@ -1693,7 +1756,9 @@ tab
 
 ## Age-varying message effects {.nostretch}
 
-> Extend model allowing vaccination-age specific message (pooled) effect
+> Extend model allowing vaccination-age specific message effect, all message types pooled
+
+::: {.fragment}
 
 ```{r}
 #| label: index-age-analysis-prep
@@ -1739,11 +1804,18 @@ tab_shared <- pdat_shared |>
   cols_merge(c(med_All, lo_All, hi_All), pattern = "<<{1} ({2}, {3})>>") |>
   cols_label(age = "Age (months)") |>
   cols_label(starts_with("med") ~ "Median (95% ETI)") |>
-  cols_label(starts_with("pr") ~ "Pr(OR > 1)") |>
+  cols_label(starts_with("pr") ~ "Pr(>1)") |>
   tab_spanner(ends_with("Index"), label = "Index vaccinations") |>
   tab_spanner(ends_with("All"), label = "All vaccinations") |>
-  tab_options(table.font.size = "22px") |>
+  tab_options(table.font.size = "26px") |>
   opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_fill(color = "yellow", alpha = 0.1),
+    location = cells_body(
+      columns = 2:9,
+      rows = 5:6
+    )
+  ) |>
   tab_style(
     style = cell_text(style = "italic"),
     location = cells_row_groups()
@@ -1760,7 +1832,13 @@ tab_shared <- pdat_shared |>
 tab_shared
 ```
 
+:::
+
 ## Clinic-varying effect {.nostretch}
+
+> All scheduled vaccinations, random clinic-specific message effect, all message types pooled
+
+::: {.fragment}
 
 ```{r}
 fit <- readRDS(file.path(out_mods, "primary-model-all-index-clinic.rds"))
@@ -1785,9 +1863,11 @@ ggplot(pdat[-1, ], aes(x = clinic, ydist = or)) +
   scale_x_continuous("Clinic", breaks = 0:20)
 ```
 
+:::
+
 ## Time-varying intervention/time-varying effect
 
-Instead of day 28 vaccination status, let $D_i\in\{-14,-13,\ldots,27,28\}$ denote day of vaccination up to day 28 and consider discrete-time hazard
+Instead of day 28 vaccination status, let $D_i\in\{-14,-13,\ldots,27,28\}$ denote day of vaccination (or bins of days) up to day 28 and consider discrete-time hazard
 
 $$
 \begin{aligned}
@@ -1797,14 +1877,25 @@ $$
 \end{aligned}
 $$
 
-for some age-specific baseline hazard model $f_{\text{age}}(\cdot)$. 
+for some age-specific baseline hazard term $f_{\text{age}}(\cdot)$ which varies with day. 
 
 - Intervention $x_{\text{arm}_i}(d)$ zero until scheduled send date, after which $\beta(d)$ applies. 
-- Constant in logistic hazard if assume $\beta(d) = \beta$.
+- Constant in logistic hazard if willing to assume $\beta(d) = \beta$.
+
+::: {.notes}
+
+If we are willing to make some stronger assumptions, we could obtain a bit more information from the data. Rather than restrict attention to day 28 status, we could consider the daily hazard for vaccination and instead aim to estimate the message effect on this hazard.
+
+Allows for time-varying intervention, rather than treating as distinct from the outset, all participants contribute information to the no message until their scheduled message day, after which they are on the message condition.
+
+Could also allow for time-varying effect of message, but complexity quickly grows.
+
+:::
 
 ## Time-varying intervention
 
 > Day of vaccination (relative to due date), discrete-time logistic hazard model
+> $f_\text{age}(d)$ low-rank thin-plate spline smooth
 
 ```{r}
 #| label: tv-analysis-prep
@@ -1865,7 +1956,7 @@ fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
   stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
   geom_vline(xintercept = 1, linetype = 2) +
   scale_y_discrete("Message timing/framing", guide = "axis_nested", limits = rev) +
-  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  scale_x_log10("Posterior conditional odds/continuation ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
   scale_color_colorblind("Model", guide = guide_legend(reverse = TRUE, nrow = 2, byrow = TRUE)) +
   theme(legend.position = "top", text = element_text(size = 18))
 
@@ -1967,6 +2058,10 @@ fig
 
 ::::
 
+## Time-varying intervention (constant effect on logistic-hazard)
+
+> For "typical" clinic under timing only model, simple average across ages
+
 ```{r}
 #| label: tv-day28-vax
 #| fig-height: 7
@@ -2064,6 +2159,16 @@ pdat |>
   scale_y_continuous("Difference in proportion vaccinated")
 ```
 
+::: {.notes}
+
+Gain for precision at the expense of much stronger modelling assumptions.
+
+Constant effect of message seems unlikely, as we would not expect parent's to schedule a vaccination appointment immediately following receipt of a message. Effect more plausibly time-varying, with little effect in days immediately after vaccination, and perhaps benefit only for a week or two following the message prompt.
+
+Quickly run into data sparsity limitations without enforcing constraints on model parameters.
+
+:::
+
 ```{r}
 #| eval: false
 #| include: false
@@ -2132,18 +2237,31 @@ age_haz_ref |>
   stat_pointinterval()
 ```
 
-# Brief take aways
+
+::: {.notes}
+
+- more complicated models, make more assumptions
+- help tease out some additional insights from the data
+- start to run out of data
+  - too much sparsity to adequately informa model parameters
+    - age-specific, time-varying effects
+- 43 days of follow-up with 6 ages is 258 parameters
+  - need to compress things down by simplifying parameters, or smoothing
+
+:::
+
+# Brief summary
 
 if willing to entertain the assumed models:
 
 - a message reminder is likely better than no reminder for vaccination by day 28
 - inability to discriminate between message combinations
   - differences between timing and/or framing unlikely to be "large"
-  - possibly spurious, might choose to avoid "neutral" framing
+  - might choose to avoid "neutral" framing
 
 ::: {.fragment}
 
-- if a desire to reduce number of messages:
+- if were to implement and have a desire to reduce number of messages:
   -  might prefer "day 7"
   -  might target later vaccination ages
 
@@ -2153,36 +2271,43 @@ if willing to entertain the assumed models:
 
 ::: {style="font-size: 80%;"}
 
-- system issues with vaccination receipt ascertainment
-- system issues with parent/child identification
+- system issues with vaccination receipt ascertainment/sending messages
+- limitations with parent/child identification
 
 ::: {.fragment}
 
 - "not vaccinated at the messaging site" does not mean "not vaccinated"
+  - unable to corroborate true vaccination status if not at the participating clinic
   - vaccination shifted from elsewhere to the messaging site
   - reverse may also apply, message prompts parent for timely infant vaccination, but they do so elsewhere
-- "higher proportion vaccinated by day 28" is not "higher proportion vaccinated"
-  - may shift vaccinations forward such that they become timely
-  - proportion vaccinated by day 60, say, may be unaffected
-  
 
 :::
 
 ::: {.fragment}
 
+- "higher proportion vaccinated by day 28 at the messaging site" is not "higher proportion vaccinated at the messaging site"
+  - may just shift vaccinations forward such that they become timely
+  - proportion vaccinated by day 60, say, may be unaffected
+
+:::
+
+::: {.fragment}
+
+- decision, did we drop no message too early?
+  - more sceptical prior on message effects
 - model complexity
   - insufficient sample size for saturated model at low sample sizes
   - increase complexity as data accrues
-    - more sceptical prior on interaction effects and main effects
+    - more sceptical prior on interaction effects
   
 :::
 
 ::: {.fragment}
 
 - model simplicity
-  - age-specific on-time vaccination may vary by clinic
-  - calendar time effects may vary by clinic
-  - time-varying effect of message
+  - age-specific vaccination by day 28 may vary by clinic
+  - calendar time effects may vary by clinic (e.g. temporary clinic specific system outages)
+  - time-varying effect of messages
 
 :::
 
@@ -2195,3 +2320,5 @@ if willing to entertain the assumed models:
 - time-varying effect of message
   - by appointment only, delayed effect
 :::
+
+# Thank you
