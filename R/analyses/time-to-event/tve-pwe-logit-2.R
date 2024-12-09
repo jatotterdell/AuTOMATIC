@@ -135,43 +135,44 @@ prepare_stan_dat <- function(datsplt, X) {
   )
 }
 
+sdat <- prepare_stan_dat(datsplt, Xtiming)
+
 # Continuous-time piecewise-constant-hazard ----
 ## No time-varying effect
-smod <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson.stan"))
-out_dir <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "poisson")
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-sfit <- smod$sample(
-  data = sdat,
-  chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 625,
-  refresh = 10,
-  adapt_delta = 0.95,
-  seed = 27191,
-  output_dir = out_dir,
-  output_basename = "poisson"
-)
+# smod <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson.stan"))
+# out_dir <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "poisson")
+# dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# sfit <- smod$sample(
+#   data = sdat,
+#   chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 625,
+#   refresh = 10,
+#   adapt_delta = 0.95,
+#   seed = 27191,
+#   output_dir = out_dir,
+#   output_basename = "poisson"
+# )
 
-## Time-varying effect
-smod_tve <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson-tve.stan"))
-out_dir_tve <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "tve-poisson")
-dir.create(out_dir_tve, recursive = TRUE, showWarnings = FALSE)
-sfit_tve <- smod_tve$sample(
-  data = sdat,
-  chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 625,
-  refresh = 10,
-  adapt_delta = 0.9,
-  seed = 27191,
-  output_dir = out_dir_tve,
-  output_basename = "tve-poisson"
-)
+# ## Time-varying effect
+# smod_tve <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson-tve.stan"))
+# out_dir_tve <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "tve-poisson")
+# dir.create(out_dir_tve, recursive = TRUE, showWarnings = FALSE)
+# sfit_tve <- smod_tve$sample(
+#   data = sdat,
+#   chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 625,
+#   refresh = 10,
+#   adapt_delta = 0.9,
+#   seed = 27191,
+#   output_dir = out_dir_tve,
+#   output_basename = "tve-poisson"
+# )
 
 # Discrete-time logistic-hazard ----
 
 ## No time-varying effect
-sdat <- prepare_stan_dat(datsplt, Xtiming)
 smod_lh <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard.stan"))
 out_dir_lh <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "logistic")
 dir.create(out_dir_lh, recursive = TRUE, showWarnings = FALSE)
@@ -215,24 +216,23 @@ sfit_lh_tve <- smod_lh_tve_age$sample(
   refresh = 10,
   adapt_delta = 0.9,
   seed = 27191,
-  output_dir = out_dir_tve,
+  output_dir = out_dir_tve_age,
   output_basename = "tve-logistic-age"
 )
 
-b <- as_draws_rvars(sfit_lh_tve$draws("b"))$b
 
 # ALL SMS ELIGIBLE OCCASIONS ----
 
 dat_all <- dat_all |>
   filter(sms_eligible) |>
   select(
-    parent_id, child_id, clinic_id, rand_list_id,
+    parent_id, rand_id, child_id, clinic_id, rand_list_id,
     date_vax_due, arm, timing, control, age,
     sms_time, tt_sms_snd_vax, tt_vax_cens, vax_rec_ot
   ) |>
   mutate(
-    rand_id = factor(rand_list_id, levels = max(rand_list_id):min(rand_list_id)),
-    parent = as.numeric(factor(parent_id)),
+    rand_list_id = factor(rand_list_id, levels = max(rand_list_id):min(rand_list_id)),
+    parent = as.numeric(factor(rand_id)),
     clinic = as.numeric(factor(clinic_id)),
     epoch = as.numeric(max(date_vax_due) - date_vax_due) %/% 56 + 1,
     age = as.numeric(factor(age)),
@@ -278,79 +278,78 @@ datsplt <- survSplit(
     )
   )
 
-priors <- datsplt |>
-  summarise(
-    denom = sum(exposure),
-    n = n(),
-    numer = sum(e),
-    .by = c(age, interval)
-  ) |>
-  mutate(a0 = numer / denom, b0 = 1) |>
-  arrange(age, interval)
-a0 <- priors |>
-  select(age, interval, a0) |>
-  pivot_wider(names_from = age, values_from = a0) |>
-  select(-interval) |>
-  as.matrix()
 
-Xdes <- rbind(0, kronecker(diag(1, 3), cbind(1, bayestestR::contr.equalprior(4))))
-X <- Xdes[as.numeric(datsplt$arm_tv), ]
 b_des <- outer(brks[-length(brks)], rep(c(-15, -1, 6), each = 4), ">=") * 1
+b_des <- outer(brks[-length(brks)], c(-15, -1, 6), ">=") * 1
 
-sdat <- list(
-  N = nrow(X),
-  K = ncol(X),
-  J = nrow(a0),
-  A = ncol(a0),
-  M_epoch = max(datsplt$epoch),
-  M_site = max(datsplt$clinic),
-  M_parent = max(datsplt$parent),
-  v = datsplt$e,
-  X = X,
-  interval = as.numeric(datsplt$interval),
-  log_exposure = log(datsplt$exposure),
-  age = datsplt$age,
-  site = datsplt$clinic,
-  epoch = datsplt$epoch,
-  parent = datsplt$parent,
-  a0 = a0,
-  b0 = matrix(1, nrow(a0), ncol(a0)),
-  b_sd = rep(1, ncol(X)),
-  b_des = b_des
-)
+# Various model design matrices
+Xdes_full <- rbind(0, kronecker(diag(1, 3), cbind(1, bayestestR::contr.equalprior(4))))
+Xdes_noint <- rbind(0, cbind(kronecker(diag(1, 3), rep(1, 4)), kronecker(rep(1, 3), bayestestR::contr.equalprior(4))))
+Xdes_shared <- rbind(0, kronecker(diag(1), rep(1, 12)))
+Xdes_timing <- rbind(0, kronecker(diag(1, 3), rep(1, 4)))
+
+Xfull <- Xdes_full[as.numeric(datsplt$arm_tv), ]
+Xnoint <- Xdes_noint[as.numeric(datsplt$arm_tv), ]
+Xshared <- Xdes_shared[as.numeric(datsplt$arm_tv), , drop = FALSE]
+Xtiming <- Xdes_timing[as.numeric(datsplt$arm_tv), , drop = FALSE]
+
+prepare_stan_dat <- function(datsplt, X) {
+  n_age <- length(table(datsplt$age))
+  list(
+    N = nrow(X),
+    K = ncol(X),
+    J = length(brks) - 1,
+    A = n_age,
+    M_epoch = max(datsplt$epoch),
+    M_site = max(datsplt$clinic),
+    M_parent = max(datsplt$parent),
+    v = datsplt$e,
+    X = X,
+    interval = as.numeric(datsplt$interval),
+    log_exposure = log(datsplt$exposure),
+    age = datsplt$age,
+    site = datsplt$clinic,
+    epoch = datsplt$epoch,
+    parent = datsplt$parent,
+    b_sd = rep(1, ncol(X)),
+    b_des = b_des
+  )
+}
+
+sdat <- prepare_stan_dat(datsplt, Xtiming)
 
 # Continuous-time piecewise-constant-hazard ----
 ## No time-varying effect
-smod <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson-parent.stan"))
-out_dir <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "poisson-all")
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-sfit <- smod$sample(
-  data = sdat,
-  chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 625,
-  refresh = 10,
-  adapt_delta = 0.9,
-  seed = 27191,
-  output_dir = out_dir,
-  output_basename = "poisson-all"
-)
+# smod <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson-parent.stan"))
+# out_dir <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "poisson-all")
+# dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# sfit <- smod$sample(
+#   data = sdat,
+#   chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 625,
+#   refresh = 10,
+#   adapt_delta = 0.9,
+#   seed = 27191,
+#   output_dir = out_dir,
+#   output_basename = "poisson-all"
+# )
 
-## Time-varying effect
-smod_tve <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson-tve-parent.stan"))
-out_dir_tve <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "tve-poisson-all")
-dir.create(out_dir_tve, recursive = TRUE, showWarnings = FALSE)
-sfit_tve <- smod_tve$sample(
-  data = sdat,
-  chains = 8,
-  iter_warmup = 500,
-  iter_sampling = 625,
-  refresh = 10,
-  adapt_delta = 0.9,
-  seed = 27191,
-  output_dir = out_dir_tve,
-  output_basename = "tve-poisson-all"
-)
+# ## Time-varying effect
+# smod_tve <- cmdstan_model(file.path("stan", "exploratory", "pwe-poisson-tve-parent.stan"))
+# out_dir_tve <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "tve-poisson-all")
+# dir.create(out_dir_tve, recursive = TRUE, showWarnings = FALSE)
+# sfit_tve <- smod_tve$sample(
+#   data = sdat,
+#   chains = 8,
+#   iter_warmup = 500,
+#   iter_sampling = 625,
+#   refresh = 10,
+#   adapt_delta = 0.9,
+#   seed = 27191,
+#   output_dir = out_dir_tve,
+#   output_basename = "tve-poisson-all"
+# )
 
 # Discrete-time logistic-hazard ----
 ## No time-varying effect
@@ -383,4 +382,20 @@ sfit_lh_tve <- smod_lh_tve$sample(
   seed = 27191,
   output_dir = out_dir_tve,
   output_basename = "tve-logistic-parent"
+)
+
+## Time-varying age effect
+smod_lh_tve_age <- cmdstan_model(file.path("stan", "exploratory", "logistic-hazard-tve-parent-age.stan"))
+out_dir_tve_age <- file.path("out", "time-to-event", "models", "exploratory-tve-2", "tve-logistic-parent-age")
+dir.create(out_dir_tve_age, recursive = TRUE, showWarnings = FALSE)
+sfit_lh_tve <- smod_lh_tve_age$sample(
+  data = sdat,
+  chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  refresh = 10,
+  adapt_delta = 0.9,
+  seed = 27191,
+  output_dir = out_dir_tve_age,
+  output_basename = "tve-logistic-parent-age"
 )
