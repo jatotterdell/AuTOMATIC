@@ -29,14 +29,15 @@ format:
         \usepackage{makecell}
         \usepackage{moresize}
         % \setkomafont{chapter}{\fontsize{12}{12}\selectfont}
-        \setkomafont{section}{\fontsize{12}{12}\selectfont}
-        % \DeclareCaptionLabelFormat{tbl}{\textbf{#1 #2}}
-        % \captionsetup[table]{labelformat=tbl}
-        % \renewcommand{\thetable}{S\arabic{table}}
-        % \DeclareCaptionLabelFormat{fig}{\textbf{#1 #2}}
-        % \DeclareCaptionListFormat{fig}{Figure #1 #2}
-        % \captionsetup[figure]{labelformat=fig}
-        % \renewcommand{\thefigure}{S\arabic{figure}}
+        % \setkomafont{section}{\fontsize{12}{12}\selectfont}
+        \DeclareCaptionLabelFormat{tbl}{\textbf{#1 #2}}
+        \DeclareCaptionListFormat{fig}{Table #1 #2}
+        \captionsetup[table]{labelformat=tbl}
+        \renewcommand{\thetable}{S\arabic{table}}
+        \DeclareCaptionLabelFormat{fig}{\textbf{#1 #2}}
+        \DeclareCaptionListFormat{fig}{Figure #1 #2}
+        \captionsetup[figure]{labelformat=fig}
+        \renewcommand{\thefigure}{S\arabic{figure}}
 execute: 
   warning: false
   message: false
