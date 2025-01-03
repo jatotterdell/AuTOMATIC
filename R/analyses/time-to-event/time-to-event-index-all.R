@@ -297,6 +297,28 @@ fit$save_object(file.path(out_dir, "index-all-full.rds"))
 fit$save_data_file(out_dir, "index-all-full-data", timestamp = FALSE, random = FALSE)
 saveRDS(dd, file.path(out_dir, "index-all-full-data.rds"))
 
+## Timing only ----
+dd <- make_model_timing_only_data(dat_all_tte, tte_seq, 8)
+dd$N_epochs <- max(dd$epoch)
+dd$sd_epoch <- 1
+out_dir <- file.path("out", "time-to-event", "models", "index-all-timing")
+dir.create(out_dir, showWarnings = FALSE)
+fit <- stanmod$sample(
+  data = dd,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 625,
+  adapt_delta = 0.95,
+  refresh = 1,
+  output_dir = out_dir,
+  output_basename = "index-all-timing"
+)
+fit$save_object(file.path(out_dir, "index-all-timing.rds"))
+fit$save_data_file(out_dir, "index-all-timing-data", timestamp = FALSE, random = FALSE)
+saveRDS(dd, file.path(out_dir, "index-all-timing-data.rds"))
+
 
 # # Age-specific effect ----
 # stanmod <- cmdstan_model(file.path("stan", "secondary", "tte-age-parent-age-varying.stan"))

@@ -784,8 +784,93 @@ make_model_no_interaction_data <- function(dat_tte, tt_seq, k, tt = 1) {
   ))
 }
 
+make_model_timing_shared_varying_effect_data <- function(dat_tte, tt_seq, k, tt = 1) {
+  timings <- c(1, 1, 2, 3)
+
+  # Smooth term, low-rank thin-plate spline
+  sm <- smoothCon(s(t, k = k),
+    data = data.frame(t = tt_seq),
+    absorb.cons = TRUE,
+    diagonal.penalty = TRUE,
+    scale.penalty = FALSE,
+    modCon = 3
+  )[[1]]
+  ss <- smooth2random(sm, "", type = 2)
+  s <- ss$rand$Xr
+  x <- ss$Xf
+
+  # Age-specific intercept + linear term
+  Wage <- diag(1, 6)
+  Wdes <- cbind(1, x)
+  WdesL <- lapply(
+    1:6,
+    function(i) {
+      kronecker(Wage[i, , drop = FALSE], Wdes)
+    }
+  )
+  W <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    WdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+  # Age-specific penalised terms
+  ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], s))
+  Z <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    ZdesL[[dat_tte$age[i]]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  # Arm-specific term
+  Xdes <- rbind(0, diag(1, 3))
+  XtvtrtL <- lapply(
+    1:4,
+    function(i) {
+      cbind(
+        kronecker(tt_seq >= tte_int[timings[i]], Xdes[i, , drop = FALSE])
+      )
+    }
+  )
+  XWdes <- lapply(XtvtrtL, \(x) colwise_mult2(x, Wdes))
+  XZdes <- lapply(XtvtrtL, \(x) colwise_mult2(x, s))
+
+  XW <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    XWdes[[dat_tte$timing[i] + 1]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+  XZ <- do.call(rbind, lapply(seq_len(nrow(dat_tte)), function(i) {
+    XZdes[[dat_tte$timing[i] + 1]][dat_tte$time[i] + tt, , drop = FALSE]
+  }))
+
+  return(list(
+    N = nrow(XW),
+    ncX = ncol(XW),
+    ncW = ncol(W),
+    ncZ = ncol(Z),
+    ncXZ = ncol(XZ),
+    nsW = 6,
+    nsX = 3,
+    S = ncol(s),
+    N_clinics = max(dat_tte$clinic),
+    y = dat_tte$y,
+    n = dat_tte$n,
+    age = dat_tte$age,
+    X = XW,
+    W = W,
+    Z = Z,
+    XZ = XZ,
+    Xdes = XtvtrtL,
+    Wdes = Wdes,
+    Zdes = s,
+    clinic = dat_tte$clinic,
+    s = s,
+    sd_trt = rep(1, ncol(XW)),
+    sd_age = 2.5,
+    sd_clinic = 1,
+    sd_time = 1
+  ))
+}
+
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
 stanmod_rnd <- cmdstan_model(file.path("stan", "secondary", "secondary-model-rand.stan"))
+stanmod_age <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-varying.stan"))
+
+stanmod_tim <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-time-varying.stan"))
 
 # SECONDARY OUTCOME ----
 
@@ -894,6 +979,70 @@ stanmod_rnd <- cmdstan_model(file.path("stan", "secondary", "secondary-model-ran
 # )
 # fit$save_object(file.path(out_dir, "secondary-tte-model-age-specific-index-no-interaction.rds"))
 # saveRDS(dd, file.path(out_dir, "secondary-tte-model-age-specific-index-no-interaction-data.rds"))
+
+
+# Age-specific effect ----
+
+## Shared timing effect ----
+
+dd_shared <- make_model_timing_shared_data(dat_index_tte_noframing, tte_seq, 8, 15)
+dd_shared$sd_trt <- rep(2.5, 3)
+dd_shared$epoch <- dat_index_tte_noframing$epoch
+dd_shared$N_epochs <- max(dd_shared$epoch)
+dd_shared$sd_epoch <- 1
+
+out_dir <- file.path("out", "time-to-event", "models", "index-timing-age-varying")
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+fit <- stanmod_age$sample(
+  data = dd_shared,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.96,
+  refresh = 10,
+  output_dir = out_dir,
+  output_basename = "index-timing-age-varying"
+)
+fit$save_object(
+  file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing-age-varying.rds")
+)
+saveRDS(
+  dd_shared,
+  file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing-age-varying-data.rds")
+)
+
+# Time varying effect ----
+
+## Shared timing effect ----
+
+dd_shared <- make_model_timing_shared_varying_effect_data(dat_index_tte_noframing, tte_seq, 8, 15)
+dd_shared$sd_trt <- rep(2.5, 6)
+dd_shared$epoch <- dat_index_tte_noframing$epoch
+dd_shared$N_epochs <- max(dd_shared$epoch)
+dd_shared$sd_epoch <- 1
+out_dir <- file.path("out", "time-to-event", "models", "index-timing-time-varying")
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+fit <- stanmod_tim$sample(
+  data = dd_shared,
+  seed = 98157,
+  chains = 8,
+  parallel_chains = 8,
+  iter_warmup = 500,
+  iter_sampling = 500,
+  adapt_delta = 0.96,
+  refresh = 10,
+  output_dir = out_dir,
+  output_basename = "index-timing-time-varying"
+)
+fit$save_object(
+  file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing-time-varying.rds")
+)
+saveRDS(
+  dd_shared,
+  file.path(out_dir, "secondary-tte-model-age-specific-index-shared-timing-time-varying-data.rds")
+)
 
 
 # Contemporaneous with control ----
