@@ -2,6 +2,10 @@
 title: Supplemental Information
 subtitle: |
   ...title...
+fig-dpi: 300
+knitr:
+  opts_chunk: 
+    dev: cairo_pdf
 ---
 
 ```{r}
@@ -40,6 +44,7 @@ source(file.path("R", "middleware", "trial_params.R"))
 source(file.path("R", "analyses", "primary", "shared.R"))
 
 out_mods <- file.path("out", "primary", "models")
+out_mods_surv <- file.path("out", "time-to-event", "models")
 
 ff <- "TeX Gyre Pagella"
 
@@ -181,6 +186,21 @@ dat_all_index_eligible |>
   ) |>
   mutate(p = 100 * n / sum(n)) |>
   arrange(age)
+
+# Age distribution, all SMS ineligible vaccinations
+nrow(dat_all_ineligible)
+dat_all_ineligible |>
+  summarise(
+    n = n(),
+    .by = age
+  ) |>
+  mutate(p = 100 * n / sum(n)) |>
+  arrange(age)
+
+# Proportion eligible by age
+dat_all |>
+  summarise(mean(sms_eligible), .by = age) |>
+  arrange(age)
 ```
 
 # Statistical Models
@@ -216,7 +236,7 @@ $$
 
 For the primary model, the message design matrix, $X$, was saturated. Reduced design matrices were considered where: the interaction term between message timing and message framing was assumed to be zero, a model with only distinct timing effects assumed to apply to all content, a model with only distinct content effects assumed to apply across all timings, and a completely pooled model where all message type shared the same pooled effect.
 
-To allow for heterogeneity of effect with respect to vaccination age, each of the above models were extended to allow for age-specific message effects,
+To allow for heterogeneity of effect with respect to vaccination age, each of the above models were extended to allow for age-specific message effects, in which case
 
 $$
 \eta_i = x_{\text{arm}_i}^\mathsf{T}\beta_{\text{age}_i} + \gamma_{\text{clinic}_i} + \xi_{\text{epoch}_i}
@@ -244,7 +264,26 @@ s_{\text{age}_i}(d) &= \alpha_{\text{age},0} + \alpha_{\text{age},1} + \textstyl
 \end{aligned}
 $$
 
-where $X(d)$ was the saturated time-varying treatment design, and $Z$ was the penalised low-rank thin-plate spline design matrix. Similar to the analysis of day 28 vaccinations, reduced models were considered where a distinct timing effect was assumed to apply irrespective of the assigned message content.
+where $X(d)$ was the saturated time-varying treatment design, and $Z$ was the penalised low-rank thin-plate spline design matrix. Similar to the analysis of day 28 vaccinations, reduced models were considered.
+
+To allow for heterogeneity of effect with respesct to vaccination age, the model was extended to allow for age-specific message effects, in which case
+
+$$
+\eta_{id} = s_{\text{age}_i}(d) + x_{\text{arm}_i}(d)^\mathsf{T}\beta_{\text{age}_i} + \gamma_{\text{clinic}_i} + \xi_{\text{epoch}_i}.
+$$
+
+To allow for age-specific time-varying message effects, the model was further extended as
+
+$$
+\begin{aligned}
+\eta_{id} &= s_{\text{age}_i}(d) + x_{\text{arm}_i}(d)f_{\text{age}_i,\text{arm}_i}(d) + \gamma_{\text{clinic}_i} + \xi_{\text{epoch}_i}\\
+f_{\text{age}_i,\text{arm}_i}(d) &= \phi_{\text{age},\text{arm},0} + \phi_{\text{age},\text{arm},1} + \textstyle{\sum}_{m=2}^M \phi_{\text{age},\text{arm},m}Z_{md} \\
+\end{aligned}
+$$
+
+with $x_{\text{arm}_i}(d)$ indicating only whether message had or had not yet been sent.
+
+\clearpage
 
 # Baseline and Descriptive Summaries
 
@@ -302,6 +341,22 @@ p <- pdat |>
     ggh4x.axis.nestline.y = element_line()
   )
 
+p_alt <- pdat |>
+  ggplot(aes(p, rand_lab)) +
+  facet_grid(frm_fac ~ tim_fac) +
+  geom_col() +
+  geom_hline(yintercept = 1 / 12, linetype = 2) +
+  # coord_flip() +
+  scale_y_discrete("Message timing/framing", guide = guide_axis_nested(), limits = rev) +
+  scale_x_continuous(breaks = c(0, 0.1, 0.2)) +
+  labs(y = "Proportion of new parents allocated to message type") +
+  theme(
+    text = element_text(size = 8),
+    axis.text = ggtext::element_markdown(),
+    ggh4x.axis.nestline.y = element_line()
+  )
+
+
 ggsave(
   file.path("manuscript", "rar.png"),
   p,
@@ -323,6 +378,9 @@ p
 #| tbl-cap: |
 #|    Distribution of vaccination ages, participating clinic, and parent cohort, by assigned message type,
 #|    for SMS eligible index vaccinations.
+d_n_arms <- dat_all_index_eligible |>
+  count(tim_fac, frm_fac)
+
 d_age_trt <- dat_all_index_eligible |>
   count(age, tim_fac, frm_fac) |>
   mutate(
@@ -1911,7 +1969,7 @@ fig_epoch + fig_age + fig_clinic +
   theme(legend.position = "top")
 ```
 
-## All SMS eligible vaccinations, vaccination age specific effects
+## Age-specific effects
 
 ```{r}
 #| label: primary-allvax-age-all-models
@@ -1920,8 +1978,26 @@ fig_epoch + fig_age + fig_clinic +
 add_draw_lor <- function(x, d) {
   x$eta <- d$Xdes %*% t(x$beta_trt)
   x$lor <- x$eta[-1, ] - x$eta[1, ]
+  x$p <- rfun(plogis)(x$eta)
+  x$pdif <- x$p[-1, ] - x$p[1, ]
   return(x)
 }
+
+# Index only
+
+fit0 <- readRDS(file.path(out_mods, "primary-model-index-age-sens2.rds"))
+fdat0 <- readRDS(file.path(out_mods, "primary-model-index-age-sens2-data.rds"))
+drws0 <- as_draws_rvars(fit0$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+drws0 <- resample_draws(drws0, ndraws = 5000)
+rm(fit0)
+
+fit04 <- readRDS(file.path(out_mods, "primary-model-index-age-sens4.rds"))
+fdat04 <- readRDS(file.path(out_mods, "primary-model-index-age-sens4-data.rds"))
+drws04 <- as_draws_rvars(fit04$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
+drws04 <- resample_draws(drws04, ndraws = 5000)
+rm(fit04)
+
+# All SMS eligible
 
 fit <- readRDS(file.path(out_mods, "primary-model-all-index-age.rds"))
 fdat <- readRDS(file.path(out_mods, "primary-model-all-index-age-data.rds"))
@@ -1948,6 +2024,9 @@ fdat5 <- readRDS(file.path(out_mods, "primary-model-all-index-age-sens5-data.rds
 drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "gamma_clinic", "gamma_epoch")))
 rm(fit5)
 
+drws0 <- add_draw_lor(drws0, fdat0)
+drws04 <- add_draw_lor(drws04, fdat04)
+
 drws <- add_draw_lor(drws, fdat)
 drws2 <- add_draw_lor(drws2, fdat2)
 drws3 <- add_draw_lor(drws3, fdat3)
@@ -1955,26 +2034,124 @@ drws4 <- add_draw_lor(drws4, fdat4)
 drws5 <- add_draw_lor(drws5, fdat5)
 
 # Shared model only
-pdat_shared <- tibble(
+pdat_shared0 <- tibble(
+  group = "index",
   age = c(2, 4, 6, 12, 18, 48),
-  or = exp(c(drws2$beta_trt[, 2]))
+  or = exp(c(drws0$beta_trt[, 2])),
+  pdif = c(drws0$pdif[1, ])
 ) |>
   mutate(
-    med = median(or),
-    lo = quantile2(or, 0.025),
-    hi = quantile2(or, 0.975),
-    pr = Pr(or > 1)
+    med_or = median(or),
+    lo_or = quantile2(or, 0.025),
+    hi_or = quantile2(or, 0.975),
+    pr = Pr(or > 1),
+    med_pd = median(pdif),
+    lo_pd = quantile2(pdif, 0.025),
+    hi_pd = quantile2(pdif, 0.975)
   )
-tab_shared <- pdat_shared |>
-  select(-or) |>
+pdat_shared2 <- tibble(
+  group = "all",
+  age = c(2, 4, 6, 12, 18, 48),
+  or = exp(c(drws2$beta_trt[, 2])),
+  pdif = c(drws2$pdif[1, ])
+) |>
+  mutate(
+    med_or = median(or),
+    lo_or = quantile2(or, 0.025),
+    hi_or = quantile2(or, 0.975),
+    pr = Pr(or > 1),
+    med_pd = median(pdif),
+    lo_pd = quantile2(pdif, 0.025),
+    hi_pd = quantile2(pdif, 0.975)
+  )
+
+pdat_timing0 <- tibble(
+  group = "index",
+  age = rep(c(2, 4, 6, 12, 18, 48), each = 3),
+  timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
+  or = exp(c(drws04$lor[c(1, 5, 9), ])),
+  pdif = c(drws04$pdif[c(1,5,9), ])
+) |>
+  mutate(
+    med_or = median(or),
+    lo_or = quantile2(or, 0.025),
+    hi_or = quantile2(or, 0.975),
+    pr = Pr(or > 1),
+    med_pd = median(pdif),
+    lo_pd = quantile2(pdif, 0.025),
+    hi_pd = quantile2(pdif, 0.975)
+  )
+
+pdat_timing0_marg <- pdat_timing0 |>
+  summarise(pdif = rvar_mean(pdif), .by = timing)
+
+pdat_timing2 <- tibble(
+  group = "all",
+  age = rep(c(2, 4, 6, 12, 18, 48), each = 3),
+  timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
+  or = exp(c(drws4$lor[c(1, 5, 9), ])),
+  pdif = c(drws4$pdif[c(1,5,9), ])
+) |>
+  mutate(
+    med_or = median(or),
+    lo_or = quantile2(or, 0.025),
+    hi_or = quantile2(or, 0.975),
+    pr = Pr(or > 1),
+    med_pd = median(pdif),
+    lo_pd = quantile2(pdif, 0.025),
+    hi_pd = quantile2(pdif, 0.975),
+  )
+
+tab_shared <- bind_rows(pdat_shared0, pdat_shared2) |>
+  select(-or, -pdif) |>
+  pivot_wider(names_from = group, values_from = starts_with(c("med", "lo", "hi", "pr"))) |>
   gt() |>
   fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
   fmt_number(starts_with("pr"), decimals = 2) |>
-  cols_merge(c(med, lo, hi), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(ends_with("index") & contains(c("med_or", "lo_or", "hi_or")), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(ends_with("index") & contains(c("med_pd", "lo_pd", "hi_pd")), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(ends_with("all") & contains(c("med_or", "lo_or", "hi_or")), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(ends_with("all") & contains(c("med_pd", "lo_pd", "hi_pd")), pattern = "<<{1} ({2}, {3})>>") |>
   cols_label(age = "Age (months)") |>
-  cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(contains("or") ~ "Odds ratio") |>
+  cols_label(contains("pd") ~ "Risk difference") |>
   cols_label(starts_with("pr") ~ "Pr(>1)") |>
-  tab_spanner(c(med, pr), label = "Shared") |>
+  tab_spanner(ends_with("index"), label = "Index vaccinations") |>
+  tab_spanner(ends_with("all"), label = "All SMS eligible vaccinations") |>
+  cols_move(pr_index, after = med_or_index) |>
+  cols_move(pr_all, after = med_or_all) |>
+  tab_options(table.font.size = "6pt") |>
+  opt_vertical_padding(scale = 0.25) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    location = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = list(cells_column_spanners(), cells_column_labels())
+  )
+
+tab_timing <- bind_rows(pdat_timing0, pdat_timing2) |>
+  select(-or, -pdif) |>
+  pivot_wider(names_from = group, values_from = starts_with(c("med", "lo", "hi", "pr"))) |>
+  mutate(age = paste0(age, "-month")) |>
+  rename(Timing = timing) |>
+  gt(groupname_col = "age") |>
+  fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
+  fmt_number(starts_with("pr"), decimals = 2) |>
+  cols_merge(ends_with("index") & contains(c("med_or", "lo_or", "hi_or")), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(ends_with("index") & contains(c("med_pd", "lo_pd", "hi_pd")), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(ends_with("all") & contains(c("med_or", "lo_or", "hi_or")), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_merge(ends_with("all") & contains(c("med_pd", "lo_pd", "hi_pd")), pattern = "<<{1} ({2}, {3})>>") |>
+  cols_label(age = "Age (months)") |>
+  cols_label(contains("or") ~ "Odds ratio") |>
+  cols_label(contains("pd") ~ "Risk difference") |>
+  # cols_label(starts_with("med") ~ "Median (95% ETI)") |>
+  cols_label(starts_with("pr") ~ "Pr(>1)") |>
+  tab_spanner(ends_with("index"), label = "Index vaccinations") |>
+  tab_spanner(ends_with("all"), label = "All SMS eligible vaccinations") |>
+  cols_move(pr_index, after = med_or_index) |>
+  cols_move(pr_all, after = med_or_all) |>
   tab_options(table.font.size = "6pt") |>
   opt_vertical_padding(scale = 0.25) |>
   tab_style(
@@ -1990,17 +2167,39 @@ tab_shared <- pdat_shared |>
 ```{r}
 #| label: tbl-allvax-age-shared-model-message-effect
 #| tbl-cap: |
-#|    Posterior summary of age-specific odds ratio for message relative to no message, under shared effect model.
+#|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and 
+#|    difference in proportion vaccinated (for typical clinic)
+#|    of message relative to no message under shared effect model,
+#|    for index vaccinations and all SMS eligible vaccinations.
 #| tbl-pos: "h!"
-tab_shared |>
-  cols_width(
-    starts_with("age") ~ px(80),
-    starts_with("med") ~ px(90),
-    starts_with("pr") ~ px(70)
-  ) |>
-  tab_options(table.width = px(240))
+tab_shared
+  # cols_width(
+  #   starts_with("age") ~ px(70),
+  #   contains("or") ~ px(90),
+  #   contains("pd") ~ px(90),
+  #   starts_with("pr") ~ px(40)
+  # ) |>
+  # tab_options(table.width = px(70+4*90+2*40))
 ```
 
+```{r}
+#| label: tbl-allvax-age-timing-model-message-effect
+#| tbl-cap: |
+#|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and 
+#|    difference in proportion vaccinated (for typical clinic)
+#|    of message type relative to no message under timing-only effect model,
+#|    for index vaccinations and all SMS eligible vaccinations.
+#| tbl-pos: "h!"
+tab_timing
+#   cols_width(
+#     starts_with("Tim") ~ px(50),
+#     # starts_with("age") ~ px(80),
+#     contains("or") ~ px(90),
+#     contains("pd") ~ px(90),
+#     starts_with("pr") ~ px(40)
+#   ) |>
+#   tab_options(table.width = px(50+4*90+2*40))
+```
 
 ::: {.landscape}
 
@@ -2011,6 +2210,7 @@ tab_shared |>
 #|    Points -- median, lines -- 95% CrI.
 #| fig-height: 5
 #| fig-width: 8
+#| include: false
 pdat <- arm_labels[-1, ] |>
   select(arm, tim_fac, frm_fac) |>
   expand_grid(age = c(2, 4, 6, 12, 18, 48)) |>
@@ -2061,49 +2261,56 @@ fig
 # Statistical Analysis - Day of Vaccination Results
 
 ```{r}
-out_mods <- file.path("out", "time-to-event", "models")
-
 fit <- readRDS(file.path(
-  out_mods, "index-full", "secondary-tte-model-age-specific-index.rds"
+  out_mods_surv, "index-full", "secondary-tte-model-age-specific-index.rds"
 ))
 dd <- readRDS(file.path(
-  out_mods, "index-full", "secondary-tte-model-age-specific-index-data.rds"
+  out_mods_surv, "index-full", "secondary-tte-model-age-specific-index-data.rds"
 ))
 drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
 drws$eta <- drop(unique(do.call(rbind, dd$Xdes))[-1, ] %*% drws$beta_trt)
 
 fit2 <- readRDS(file.path(
-  out_mods, "index-shared", "secondary-tte-model-age-specific-index-shared.rds"
+  out_mods_surv, "index-shared", "secondary-tte-model-age-specific-index-shared.rds"
 ))
 dd2 <- readRDS(file.path(
-  out_mods, "index-shared", "secondary-tte-model-age-specific-index-shared-data.rds"
+  out_mods_surv, "index-shared", "secondary-tte-model-age-specific-index-shared-data.rds"
 ))
 drws2 <- as_draws_rvars(fit2$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
 drws2$eta <- drop(drws2$beta_trt)
 
 fit3 <- readRDS(file.path(
-  out_mods, "index-no-interaction", "secondary-tte-model-age-specific-index-no-interaction.rds"
+  out_mods_surv, "index-no-interaction", "secondary-tte-model-age-specific-index-no-interaction.rds"
 ))
 dd3 <- readRDS(file.path(
-  out_mods, "index-no-interaction", "secondary-tte-model-age-specific-index-no-interaction-data.rds"
+  out_mods_surv, "index-no-interaction", "secondary-tte-model-age-specific-index-no-interaction-data.rds"
 ))
 drws3 <- as_draws_rvars(fit3$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
 drws3$eta <- drop(unique(do.call(rbind, dd3$Xdes))[-1, ] %*% drws3$beta_trt)
 
 fit4 <- readRDS(file.path(
-  out_mods, "index-timing", "secondary-tte-model-age-specific-index-shared-timing.rds"
+  out_mods_surv, "index-timing", "secondary-tte-model-age-specific-index-shared-timing.rds"
 ))
 dd4 <- readRDS(file.path(
-  out_mods, "index-timing", "secondary-tte-model-age-specific-index-shared-timing-data.rds"
+  out_mods_surv, "index-timing", "secondary-tte-model-age-specific-index-shared-timing-data.rds"
 ))
 drws4 <- as_draws_rvars(fit4$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
 drws4$eta <- drop(drws4$beta_trt)
 
+# Age-varying effects
+
+## Arm-specific
+fitv <- readRDS(file.path(out_mods_surv, "secondary-tte-model-age-specific-index-varying.rds"))
+ddv <- readRDS(file.path(out_mods_surv, "secondary-tte-model-age-specific-index-varying-data.rds"))
+drwsv <- as_draws_rvars(fitv$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
+drwsv$eta <- drop(drwsv$beta_trt)
+
+## Timing only
 fit5 <- readRDS(file.path(
-  out_mods, "index-timing-age-varying", "secondary-tte-model-age-specific-index-shared-timing-age-varying.rds"
+  out_mods_surv, "index-timing-age-varying", "secondary-tte-model-age-specific-index-shared-timing-age-varying.rds"
 ))
 dd5 <- readRDS(file.path(
-  out_mods, "index-timing-age-varying", "secondary-tte-model-age-specific-index-shared-timing-age-varying-data.rds"
+  out_mods_surv, "index-timing-age-varying", "secondary-tte-model-age-specific-index-shared-timing-age-varying-data.rds"
 ))
 drws5 <- as_draws_rvars(fit5$draws(c("beta_trt", "beta_age", "beta_time", "gamma_clinic", "gamma_epoch")))
 drws5$eta <- drop(drws5$beta_trt)
@@ -2207,6 +2414,281 @@ tab |>
 :::
 
 ```{r}
+rfun_plogis <- rfun(plogis)
+rfun_cumprod <- rfun(cumprod)
+rfun_cumsum <- rfun(cumsum)
+
+estimate_surv <- function(drws, dd, arm_est = 1) {
+  drws_surv <- lapply(1:6, function(i) {
+    tibble(
+      arm = arm_est,
+      time = -14:28,
+      `logistic-hazard` = drop(
+        dd$Xdes[[arm_est]] %*% drws$beta_trt +
+          dd$Wdes %**% drws$beta_age[(1 + 2 * (i - 1)):(2 * i)] +
+          dd$Zdes %**% drws$beta_time[(1 + 6 * (i - 1)):(6 * i)]
+      ),
+      Hazard = rfun_plogis(`logistic-hazard`),
+      Unvaccinated = rfun_cumprod(1 - Hazard),
+      Vaccinated = 1 - Unvaccinated,
+      RMST = rfun_cumsum(Unvaccinated),
+      Unvaccinated0 = if_else(time >= 0, Unvaccinated / Unvaccinated[time == -1], 0),
+      RMST0 = rfun_cumsum(Unvaccinated0)
+    )
+  }) |>
+    bind_rows(.id = "age")
+  return(drws_surv)
+}
+
+estimate_surv_age_varying <- function(drws, dd, arm_est = 1) {
+  drws_surv <- lapply(1:6, function(i) {
+    tibble(
+      arm = arm_est,
+      time = -14:28,
+      `logistic-hazard` = drop(
+        dd$Xdes[[arm_est]] %*% c(drws$beta_trt[i, ]) +
+          dd$Wdes %**% drws$beta_age[(1 + 2 * (i - 1)):(2 * i)] +
+          dd$Zdes %**% drws$beta_time[(1 + 6 * (i - 1)):(6 * i)]
+      ),
+      Hazard = rfun_plogis(`logistic-hazard`),
+      Unvaccinated = rfun_cumprod(1 - Hazard),
+      Vaccinated = 1 - Unvaccinated,
+      RMST = rfun_cumsum(Unvaccinated),
+      RMTL = rfun_cumsum(Vaccinated)
+    )
+  }) |>
+    bind_rows(.id = "age")
+  return(drws_surv)
+}
+
+drws_sub <- resample_draws(drws, ndraws = 500)
+drws_surv <- lapply(1:13, \(z) estimate_surv(drws_sub, dd, z))
+drws_surv <- bind_rows(drws_surv)
+drws_surv <- drws_surv |>
+  select(age, arm, time, Vaccinated, RMST, RMST0) |>
+  mutate(arm = arm - 1) |>
+  left_join(arm_labels) |>
+  mutate(
+    age_fac = factor(age, labels = c(2, 4, 6, 12, 18, 48))
+  ) |>
+  arrange(arm) |>
+  mutate(
+    Vaccinated_diff = Vaccinated - Vaccinated[1],
+    RMST_diff = RMST - RMST[1],
+    RMST0_diff = RMST0 - RMST0[1],
+    .by = c(age, time)
+  )
+drws_surv_marg <- drws_surv |>
+  summarise(
+    Vaccinated_diff = rvar_mean(Vaccinated_diff),
+    .by = c(frm_fac, tim_fac, time)
+  ) |>
+  filter(frm_fac != "None") 
+
+p_surv_diff <- drws_surv_marg |>
+  ggplot(aes(time, ydist = Vaccinated_diff)) +
+  facet_grid(tim_fac ~ frm_fac) +
+  stat_lineribbon(linewidth = 0.5) +
+  geom_hline(yintercept = 0, linetype = 2, colour = "red") +
+  scale_fill_brewer("Median (credible interval)") +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  scale_y_continuous(
+    "Difference in proportion vaccinated\n(relative to no message)", 
+    breaks = seq(-0.05, 0.15, 0.025)
+  ) +
+  theme(legend.position = "bottom")
+
+drws_sub <- resample_draws(drwsv, ndraws = 500)
+drws_surv_av <- lapply(1:13, \(z) estimate_surv_age_varying(drws_sub, ddv, z))
+drws_surv_av <- bind_rows(drws_surv_av)
+drws_surv_av <- drws_surv_av |>
+  select(age, arm, time, Vaccinated) |>
+  mutate(arm = arm - 1) |>
+  left_join(arm_labels) |>
+  mutate(
+    age_fac = factor(age, labels = c(2, 4, 6, 12, 18, 48))
+  ) |>
+  arrange(arm) |>
+  mutate(
+    Vaccinated_diff = Vaccinated - Vaccinated[1],
+    .by = c(age, time)
+  )
+drws_surv_marg_av <- drws_surv_av |>
+  summarise(
+    Vaccinated_diff = rvar_mean(Vaccinated_diff),
+    .by = c(frm_fac, tim_fac, time)
+  ) |>
+  filter(frm_fac != "None")
+
+p_surv_diff_av <- drws_surv_marg_av |>
+  ggplot(aes(time, ydist = Vaccinated_diff)) +
+  facet_grid(tim_fac ~ frm_fac) +
+  stat_lineribbon(linewidth = 0.5) +
+  geom_hline(yintercept = 0, linetype = 2, colour = "red") +
+  scale_fill_brewer("Credible interval") +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  scale_y_continuous(
+    "Difference in proportion vaccinated\n(relative to no message)", 
+    breaks = seq(-0.2, 0.2, 0.05)
+  ) +
+  theme(legend.position = "bottom")
+
+p_surv_diff_age_av <- drws_surv_av |>
+  filter(frm_fac != "None") |>
+  ggplot(aes(time, ydist = Vaccinated_diff)) +
+  facet_nested(tim_fac + frm_fac ~ age_fac) +
+  stat_lineribbon(linewidth = 1) +
+  scale_fill_brewer("Credible interval") +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  scale_y_continuous("Difference in proportion vaccinated by day", breaks = seq(-0.05, 0.15, 0.025)) +
+  theme(legend.position = "bottom")
+# p_surv_diff_age_av <- drws_surv_av |>
+#   filter(frm_fac != "None", time == 28) |>
+#   ggplot(aes(interaction(frm_fac, tim_fac), ydist = Vaccinated_diff)) +
+#   facet_wrap(~age_fac) +
+#   stat_pointinterval(linewidth = 1) +
+#   geom_hline(yintercept = 0) +
+#   scale_fill_brewer("Credible interval") +
+#   scale_x_discrete("Message type", guide = guide_axis_nested()) +
+#   scale_y_continuous("Difference in proportion vaccinated by day", breaks = seq(-0.05, 0.15, 0.025)) +
+#   theme(legend.position = "bottom")
+
+
+# drws_surv <- lapply(1:4, \(z) estimate_surv(drws4, dd4, z))
+# drws_surv <- bind_rows(drws_surv)
+# drws_surv <- drws_surv |>
+#   select(age, arm, time, Vaccinated, RMST) |>
+#   mutate(
+#     tim_fac = factor(arm, labels = c("None", "Day -14", "Day 0", "Day 7")),
+#     age_fac = factor(age, labels = c(2, 4, 6, 12, 18, 48))
+#   ) |>
+#   mutate(
+#     Vaccinated_diff = Vaccinated - Vaccinated[1],
+#     RMST_diff = RMST - RMST[1],
+#     .by = c(age, time)
+#   )
+
+# ggplot(drws_surv, aes(time, ydist = Vaccinated_diff)) +
+#   facet_grid(tim_fac~age_fac) +
+#   stat_lineribbon() +
+#   scale_fill_brewer() +
+#   scale_x_continuous(breaks = seq(-14, 28, 7))
+
+# drws_surv |>
+#   summarise(Vaccinated_diff = rvar_mean(Vaccinated_diff), .by = c(tim_fac, time)) |>
+#   ggplot(aes(time, ydist = Vaccinated_diff)) +
+#   facet_grid(tim_fac~.) +
+#   stat_lineribbon() +
+#   scale_fill_brewer() +
+#   scale_x_continuous(breaks = seq(-14, 28, 7))
+
+# ggplot(drws_surv, aes(time, ydist = RMST_diff)) +
+#   facet_wrap(~age) +
+#   stat_pointinterval(aes(colour = tim_fac)) +
+#   scale_x_continuous(breaks = seq(-14, 28, 7))
+
+# drws_surv_av <- lapply(1:4, \(z) estimate_surv_age_varying(drws5, dd5, z)) |>
+#   bind_rows() |>
+#   mutate(
+#     tim_fac = factor(arm, labels = c("None", "Day -14", "Day 0", "Day 7")),
+#     age_fac = factor(age, labels = c(2, 4, 6, 12, 18, 48))
+#   ) |>
+#   mutate(
+#     Vaccinated_diff = Vaccinated - Vaccinated[1],
+#     RMST_diff = RMST - RMST[1],
+#     .by = c(age, time)
+#   )
+
+# drws_surv_av |>
+#   summarise(
+#     vax_diff = rvar_mean(Vaccinated_diff), .by = c(arm, time)
+#   ) |>
+#   filter(time == 28)
+
+# p_surv_diff_av <- ggplot(filter(drws_surv_av, tim_fac != "None"), aes(time, ydist = Vaccinated_diff)) +
+#   facet_grid(tim_fac ~ age_fac) +
+#   # stat_pointinterval(aes(colour = tim_fac)) +
+#   stat_lineribbon() +
+#   scale_fill_brewer() +
+#   scale_x_continuous(breaks = seq(-14, 28, 7))
+```
+
+
+```{r}
+#| label: fig-index-age-baseline-hazard
+#| fig-cap: Estimated baseline hazard (no message) by scheduled vaccination age, typical clinic.
+#| fig-width: 6
+#| fig:height: 5
+plot_age_hazard <- function(drws, dd) {
+  drws_surv <- estimate_surv(drws, dd, 1)
+  drws_surv <- drws_surv |>
+    pivot_longer(`logistic-hazard`:Vaccinated, names_to = "measure", values_to = "posterior") |>
+    mutate(
+      measure = fct_inorder(measure),
+      mean = mean(posterior),
+      median = median(posterior),
+      lo = quantile(posterior, probs = 0.025)[1, ],
+      hi = quantile(posterior, probs = 0.975)[1, ]
+    )
+  age_lab <- paste0(c(2, 4, 6, 12, 18, 48), "m")
+  p_age <- ggplot(drws_surv, aes(time, group = age, fill = age, colour = age)) +
+    facet_wrap(~measure, scales = "free_y") +
+    geom_line(aes(y = median)) +
+    geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.25, colour = NA) +
+    labs(
+      x = "Day (relative to due date)",
+      y = "Median (95% CrI)",
+      colour = "Age", fill = "Age"
+    ) +
+    scale_x_continuous(breaks = seq(-28, 28, 7)) +
+    scale_fill_viridis_d(labels = age_lab) +
+    scale_color_viridis_d(labels = age_lab) +
+    theme(
+      strip.background = element_blank(),
+      strip.placement = "outside",
+      legend.position = "bottom"
+    )
+  return(p_age)
+}
+
+plot_age_hazard(drws, dd)
+```
+
+```{r}
+#| label: fig-index-age-vax-diff
+#| fig-cap: |
+#|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
+#|    "typical" clinic (zero-effect) and simple average across all vaccination ages under the "timing-only" model
+#|    where message framing is assumed to not change the effect.
+#| fig-width: 6
+#| fig-height: 4
+p_surv_diff
+```
+
+```{r}
+#| label: fig-index-age-varying-vax-diff-age-specific
+#| fig-cap: |
+#|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
+#|    "typical" clinic (zero-effect) under the "timing-only" model where message framing is assumed 
+#|    to not change the effect. The effect of message timing is assumed to vary by vaccination age.
+#| fig-width: 6
+#| fig-height: 8
+p_surv_diff_age_av
+```
+
+```{r}
+#| label: fig-index-age-varying-vax-diff
+#| fig-cap: |
+#|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
+#|    "typical" clinic (zero-effect) and simple average across all vaccination ages under the "timing-only" model
+#|    where message framing is assumed to not change the effect.
+#|    The effect of message timing is assumed to vary by vaccination ages.
+#| fig-width: 6
+#| fig-height: 4
+p_surv_diff_av
+```
+
+```{r}
 #| label: fig-secondary-vax-all-models
 #| fig-cap: |
 #|    Estimated vaccination age, clinic, and epoch continuation ratios
@@ -2243,7 +2725,7 @@ fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
   theme(legend.position = "top")
 
 fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
-  stat_pointinterval(aes(group = model, colour = model), point_size = 1.25,, position = position_dodge(width = 0.6)) +
+  stat_pointinterval(aes(group = model, colour = model), point_size = 1.25, , position = position_dodge(width = 0.6)) +
   # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
   geom_vline(xintercept = 1, linetype = 2) +
   scale_y_discrete("Epoch (16 weeks)", limits = rev) +
@@ -2260,148 +2742,172 @@ fig_epoch + fig_clinic +
   theme(legend.position = "top")
 ```
 
+\clearpage
+
+## Age-specific time-varying effect of message
 
 ```{r}
-rfun_plogis <- rfun(plogis)
-rfun_cumprod <- rfun(cumprod)
-rfun_cumsum <- rfun(cumsum)
+#| label: model-age-time-varying
+#| code-summary: Fit model
 
-estimate_surv <- function(drws, dd, arm_est = 1) {
-  drws_surv <- lapply(1:6, function(i) {
-    tibble(
-      arm = arm_est,
-      time = -14:28,
-      `logistic-hazard` = drop(
-        dd$Xdes[[arm_est]] %*% drws$beta_trt +
-          dd$Wdes %**% drws$beta_age[(1 + 2 * (i - 1)):(2 * i)] +
-          dd$Zdes %**% drws$beta_time[(1 + 6 * (i - 1)):(6 * i)]
-      ),
-      Hazard = rfun_plogis(`logistic-hazard`),
-      Unvaccinated = rfun_cumprod(1 - Hazard),
-      Vaccinated = 1 - Unvaccinated,
-      RMST = rfun_cumsum(Unvaccinated),
-      RMTL = rfun_cumsum(Vaccinated)
-    )
-  }) |>
-    bind_rows(.id = "age")
-  return(drws_surv)
-}
+fit <- readRDS(
+  file.path(out_mods_surv, "index-timing-time-age-varying", "secondary-tte-model-age-specific-index-shared-timing-time-age-varying.rds")
+)
+dd <- readRDS(
+  file.path(out_mods_surv, "index-timing-time-age-varying", "secondary-tte-model-age-specific-index-shared-timing-time-age-varying-data.rds")
+)
 
-estimate_surv_age_varying <- function(drws, dd, arm_est = 1) {
-  drws_surv <- lapply(1:6, function(i) {
-    tibble(
-      arm = arm_est,
-      time = -14:28,
-      `logistic-hazard` = drop(
-        dd$Xdes[[arm_est]] %*% c(drws$beta_trt[i, ]) +
-          dd$Wdes %**% drws$beta_age[(1 + 2 * (i - 1)):(2 * i)] +
-          dd$Zdes %**% drws$beta_time[(1 + 6 * (i - 1)):(6 * i)]
-      ),
-      Hazard = rfun_plogis(`logistic-hazard`),
-      Unvaccinated = rfun_cumprod(1 - Hazard),
-      Vaccinated = 1 - Unvaccinated,
-      RMST = rfun_cumsum(Unvaccinated),
-      RMTL = rfun_cumsum(Vaccinated)
-    )
-  }) |>
-    bind_rows(.id = "age")
-  return(drws_surv)
-}
-
-drws_surv <- lapply(1:4, \(z) estimate_surv(drws4, dd4, z))
-drws_surv <- bind_rows(drws_surv)
-drws_surv <- drws_surv |>
-  select(age, arm, time, Vaccinated, RMST) |>
-  mutate(
-    tim_fac = factor(arm, labels = c("None", "Day -14", "Day 0", "Day 7")),
-    age_fac = factor(age, labels = c(2, 4, 6, 12, 18, 48))
-  ) |>
-  mutate(
-    Vaccinated_diff = Vaccinated - Vaccinated[1],
-    RMST_diff = RMST - RMST[1],
-    .by = c(age, time)
-  )
-
-ggplot(drws_surv, aes(time, ydist = Vaccinated_diff)) +
-  facet_grid(tim_fac~age_fac) +
-  stat_lineribbon() +
-  scale_fill_brewer() +
-  scale_x_continuous(breaks = seq(-14, 28, 7))
-
-drws_surv |> 
-  summarise(Vaccinated_diff = rvar_mean(Vaccinated_diff), .by = c(tim_fac, time)) |>
-  ggplot(aes(time, ydist = Vaccinated_diff)) +
-  facet_grid(tim_fac~.) +
-  stat_lineribbon() +
-  scale_fill_brewer() +
-  scale_x_continuous(breaks = seq(-14, 28, 7))
-
-# ggplot(drws_surv, aes(time, ydist = RMST_diff)) +
-#   facet_wrap(~age) +
-#   stat_pointinterval(aes(colour = tim_fac)) +
-#   scale_x_continuous(breaks = seq(-14, 28, 7))
-
-drws_surv_av <- lapply(1:4, \(z) estimate_surv_age_varying(drws5, dd5, z)) |>
-  bind_rows() |>
-  mutate(
-    tim_fac = factor(arm, labels = c("None", "Day -14", "Day 0", "Day 7")),
-    age_fac = factor(age, labels = c(2, 4, 6, 12, 18, 48))
-  ) |>
-  mutate(
-    Vaccinated_diff = Vaccinated - Vaccinated[1],
-    RMST_diff = RMST - RMST[1],
-    .by = c(age, time)
-  )
-
-ggplot(filter(drws_surv_av, tim_fac != "None"), aes(time, ydist = Vaccinated_diff)) +
-  facet_grid(tim_fac~age_fac) +
-  # stat_pointinterval(aes(colour = tim_fac)) +
-  stat_lineribbon() +
-  scale_fill_brewer() +
-  scale_x_continuous(breaks = seq(-14, 28, 7))
-
-
-plot_age_hazard <- function(drws, dd) {
-  drws_surv <- estimate_surv(drws, dd, 1)
-  drws_surv <- drws_surv |>
-    pivot_longer(`logistic-hazard`:Vaccinated, names_to = "measure", values_to = "posterior") |>
-    mutate(
-      measure = fct_inorder(measure),
-      mean = mean(posterior),
-      median = median(posterior),
-      lo = quantile(posterior, probs = 0.025)[1, ],
-      hi = quantile(posterior, probs = 0.975)[1, ]
-    )
-  age_lab <- paste0(c(2, 4, 6, 12, 18, 48), "m")
-  p_age <- ggplot(drws_surv, aes(time, group = age, fill = age, colour = age)) +
-    facet_wrap(~measure, scales = "free_y") +
-    geom_line(aes(y = median)) +
-    geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.25, colour = NA) +
-    labs(
-      x = "Day (relative to due date)",
-      y = "Median (95% CrI)",
-      colour = "Vaccination age", fill = "Vaccination age"
-    ) +
-    scale_x_continuous(breaks = seq(-28, 28, 7)) +
-    scale_fill_viridis_d(labels = age_lab) +
-    scale_color_viridis_d(labels = age_lab) +
-    theme(
-      strip.background = element_blank(),
-      strip.placement = "outside"
-    )
-  return(p_age)
-}
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "beta_time", "beta_trt_time", "gamma_clinic", "gamma_epoch")))
+drws$eta <- drop(drws$beta_trt)
+sub_drws <- resample_draws(drws, ndraws = 1e3)
 ```
 
+```{r}
+Wage <- diag(1, 6)
+WdesL <- lapply(1:6, function(i) {kronecker(Wage[i, , drop = FALSE], dd$Wdes)})
+XWdesL <- lapply(dd$Xdes, \(x) lapply(WdesL, \(y) colwise_mult2(x, y)))
+ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], dd$Zdes))
+XZdesL <- lapply(dd$Xdes, \(x) lapply(ZdesL, \(y) colwise_mult2(x, y)))
+
+get_age_hazard_data <- function(drws, dd, arm = 1) {
+  drws_surv <- lapply(1:6, function(age) {
+    tibble(
+      time = -14:28,
+      `logistic-hazard` = drop(
+          XWdesL[[arm]][[age]] %*% drws$beta_trt +
+          WdesL[[age]] %*% drws$beta_age +
+          ZdesL[[age]] %*% drws$beta_time +
+          XZdesL[[arm]][[age]] %*% drws$beta_trt_time
+      ),
+      # Hazard = rfun(plogis)(`logistic-hazard`),
+      # Unvaccinated = rfun(cumprod)(1 - Hazard),
+      # Vaccinated = 1 - Unvaccinated
+    )
+  }) |>
+    bind_rows(.id = "age")
+  return(drws_surv)
+}
+
+drws_surv <- lapply(1:4, \(.x) get_age_hazard_data(sub_drws, dd, arm = .x))
+drws_surv <- bind_rows(drws_surv, .id = "arm") |>
+  mutate(
+    arm = as.numeric(arm) - 1,
+    age = as.numeric(age),
+    age_fac = factor(age, labels = c(2, 4, 6, 12, 18, 48)),
+    tim_fac = factor(arm, levels = 0:3, labels = c("None", "Day -14", "Day 0", "Day 7"))
+  ) |>
+  mutate(
+    hazard = rfun(plogis)(`logistic-hazard`),
+    unvaccinated = cumprod(1 - hazard),
+    vaccinated = 1 - unvaccinated,
+    rmst = cumsum(unvaccinated),
+    .by = c(arm, age)
+  ) |>
+  mutate(
+    hazard_ratio = hazard / rep(hazard[1:43], 4),
+    vaccinated_diff = vaccinated - rep(vaccinated[1:43], 4),
+    rmst_diff = rmst - rep(rmst[1:43], 4),
+    .by = age
+  )
+drws_surv_marg <- drws_surv |>
+  summarise(
+    vaccinated_diff = rvar_mean(vaccinated_diff),
+    .by = c(tim_fac, time)
+  ) |>
+  filter(tim_fac != "None") 
+
+p_surv_diff_age <- drws_surv |>
+  filter(tim_fac != "None") |>
+  ggplot(aes(time, ydist = vaccinated_diff)) +
+  facet_grid(age_fac ~ tim_fac) +
+  stat_lineribbon(linewidth = 0.5) +
+  geom_hline(yintercept = 0, linetype = 2, colour = "red") +
+  scale_fill_brewer("Median (credible interval)") +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  scale_y_continuous(
+    "Difference in proportion vaccinated\n(relative to no message)", 
+    breaks = seq(-0.2, 0.2, 0.05)
+  ) +
+  theme(legend.position = "bottom")
+p_surv_diff_marg <- drws_surv_marg |>
+  ggplot(aes(time, ydist = vaccinated_diff)) +
+  facet_grid(~ tim_fac) +
+  stat_lineribbon(linewidth = 0.5) +
+  geom_hline(yintercept = 0, linetype = 2, colour = "red") +
+  scale_fill_brewer("Median (credible interval)") +
+  scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
+  scale_y_continuous(
+    "Difference in proportion vaccinated\n(relative to no message)", 
+    breaks = seq(-0.05, 0.15, 0.025)
+  ) +
+  theme(legend.position = "bottom")
+
+
+```
 
 ```{r}
-#| label: fig-index-age-baseline-hazard
-#| fig-cap: Estimated baseline hazard (no message) by vaccination age.
+#| label: fig-index-age-time-varying-vax-diff-by-age
+#| fig-cap: |
+#|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
+#|    "typical" clinic (zero-effect) by vaccination age.
+#|    Message effect shared across all framings.
 #| fig-width: 6
-#| fig:height: 5
-plot_age_hazard(drws, dd)
+#| fig-height: 7
+p_surv_diff_age
 ```
 
+```{r}
+#| label: fig-index-age-time-varying-vax-diff-marginal
+#| fig-cap: |
+#|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
+#|    "typical" clinic (zero-effect) and simple average across all vaccination ages.
+#|    Message effect shared across all framings.
+#| fig-width: 6
+#| fig-height: 3
+p_surv_diff_marg
+```
+
+```{r}
+#| label: fig-secondary-vax-age-time-varying-clinic-epoch
+#| fig-cap: |
+#|    Estimated vaccination age, clinic, and epoch continuation ratios
+#|    for day of vaccination amongst SMS eligible index vaccinations, by assumed model.
+#|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
+#| fig-height: 5
+p_clinic <- tibble(
+  posterior = exp(c(drws$gamma_clinic)),
+  clinic = fct_inorder(as.character(1:max(dd$clinic)))
+)
+
+p_epoch <- tibble(
+  posterior = exp(c(drws$gamma_epoch)),
+  epoch = factor(1:length(drws$gamma_epoch))
+)
+
+fig_clinic <- ggplot(p_clinic, aes(y = clinic, xdist = posterior)) +
+  stat_pointinterval(point_size = 1.25, position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Clinic", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.25, 0.5, 1, 2, 4)) +
+  theme(legend.position = "top")
+
+fig_epoch <- ggplot(p_epoch, aes(y = epoch, xdist = posterior)) +
+  stat_pointinterval(point_size = 1.25, , position = position_dodge(width = 0.6)) +
+  # geom_text(aes(label = pr_text, x = 3, group = model), position = position_dodge(width = 0.6)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  scale_y_discrete("Epoch (16 weeks)", limits = rev) +
+  scale_x_log10("Posterior conditional odds ratio", breaks = c(0.8, 1, 1.25, 1.5, 2)) +
+  theme(legend.position = "top")
+
+des <- "
+AB
+"
+
+fig_epoch + fig_clinic +
+  plot_layout(design = des, guides = "collect") &
+  theme(legend.position = "top")
+```
 
 ```{r}
 #| eval: false
@@ -2531,4 +3037,3 @@ ggplot(pdat, aes(day, ydist = vaccinated)) +
   scale_x_continuous("Day", breaks = seq(-14, 28, 7))
 ```
 
-## Time-varying effect of message
