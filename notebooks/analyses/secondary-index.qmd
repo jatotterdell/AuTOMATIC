@@ -1391,6 +1391,276 @@ tdat |>
 tdat
 ```
 
+# Model Results: Time-varying effects
+
+```{r}
+#| label: model-time-varying
+#| code-summary: Fit model
+
+fit <- readRDS(
+  file.path(out_mods, "index-timing-time-varying", "secondary-tte-model-age-specific-index-shared-timing-time-varying.rds")
+)
+dd <- readRDS(
+  file.path(out_mods, "index-timing-time-varying", "secondary-tte-model-age-specific-index-shared-timing-time-varying-data.rds")
+)
+
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "beta_time", "beta_trt_time", "gamma_clinic", "gamma_epoch")))
+drws$eta <- drop(drws$beta_trt)
+sub_drws <- resample_draws(drws, ndraws = 200)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-time-varying
+fit$diagnostic_summary()
+```
+
+```{r}
+#| label: model-trace-figures-time-varying
+mcmc_trace(drws["beta_trt"])
+mcmc_trace(drws["beta_age"])
+mcmc_trace(drws["beta_time"])
+mcmc_trace(drws["beta_trt_time"])
+mcmc_trace(drws["gamma_epoch"])
+mcmc_trace(drws["gamma_clinic"])
+```
+
+:::
+
+```{r}
+#| fig-height: 7
+get_age_hazard_data <- function(drws, dd, arm = 1) {
+  drws_surv <- lapply(1:6, function(i) {
+    tibble(
+      time = tte_seq,
+      `logistic-hazard` = drop(
+        colwise_mult2(dd$Xdes[[arm]], dd$Wdes) %*% drws$beta_trt +
+          dd$Wdes %*% drws$beta_age[(1 + 2 * (i - 1)):(2 * i)] +
+          dd$Zdes %*% drws$beta_time[(1 + 6 * (i - 1)):(6 * i)] +
+          colwise_mult2(dd$Xdes[[arm]], dd$Zdes) %*% drws$beta_trt_time
+      ),
+      # Hazard = rfun(plogis)(`logistic-hazard`),
+      # Unvaccinated = rfun(cumprod)(1 - Hazard),
+      # Vaccinated = 1 - Unvaccinated
+    )
+  }) |>
+    bind_rows(.id = "age")
+  return(drws_surv)
+}
+
+age_haz_ref_list <- lapply(1:4, \(.x) get_age_hazard_data(drws, dd, arm = .x))
+age_haz_ref <- bind_rows(age_haz_ref_list, .id = "arm") |>
+  mutate(
+    arm = as.numeric(arm) - 1,
+    age = as.numeric(age)
+  ) |>
+  mutate(
+    hazard = rfun(plogis)(`logistic-hazard`),
+    unvaccinated = cumprod(1 - hazard),
+    vaccinated = 1 - unvaccinated,
+    rmst = cumsum(unvaccinated),
+    .by = c(arm, age)
+  ) |>
+  mutate(
+    ratio_hazard = hazard / rep(hazard[1:43], 4),
+    diff_vaccinated = vaccinated - rep(vaccinated[1:43], 4),
+    diff_rmst = rmst - rep(rmst[1:43], 4),
+    .by = age
+  )
+
+
+
+age_haz_ref_p <- age_haz_ref |>
+  mutate(
+    age = factor(age, labels = c(2, 4, 6, 12, 18, 48)),
+    tim_fac = factor(arm, labels = c("None", "Day -14", "Day 0", "Day 7"))
+  )
+
+p <- age_haz_ref_p |>
+  pivot_longer(starts_with("ratio_"), names_sep = "_", names_to = c(NA, "measure")) |>
+  mutate(measure = factor(measure, levels = c("vaccinated", "rmst"), labels = c("Vaccinated", "RMST"))) |>
+  ggplot(aes(x = interaction(time, tim_fac), ydist = value)) +
+  facet_grid(age ~ measure, scales = "free_x") +
+  stat_pointinterval(point_size = 1.5) +
+  geom_hline(yintercept = 1, linetype = 2, colour = "red") +
+  scale_x_discrete("SMS timin/framing", guide = guide_axis_nested()) +
+  labs(y = "Posterior difference relative to no SMS")
+
+
+p <- age_haz_ref_p |>
+  filter(arm != 0) |>
+  summarise(
+    diff_vaccinated = rvar_mean(diff_vaccinated),
+    .by = c(time, age, tim_fac)
+  ) |>
+  pivot_longer(starts_with("diff"), names_sep = "_", names_to = c(NA, "measure")) |>
+  mutate(measure = factor(measure, levels = c("vaccinated", "rmst"), labels = c("Vaccinated", "RMST"))) |>
+  ggplot(aes(x = interaction(time, tim_fac), ydist = value)) +
+  facet_grid(age ~ measure, scales = "free_x") +
+  stat_pointinterval(point_size = 1.5) +
+  geom_hline(yintercept = 0, linetype = 2) +
+  scale_x_discrete("SMS timin/framing", guide = guide_axis_nested()) +
+  scale_y_continuous(limits = c(-0.2, 0.2)) +
+  labs(y = "Posterior difference relative to no SMS")
+
+p
+```
+
+# Model Results: Age-varying, time-varying effects
+
+
+```{r}
+#| label: model-age-time-varying
+#| code-summary: Fit model
+
+fit <- readRDS(
+  file.path(out_mods, "index-timing-time-age-varying", "secondary-tte-model-age-specific-index-shared-timing-time-age-varying.rds")
+)
+dd <- readRDS(
+  file.path(out_mods, "index-timing-time-age-varying", "secondary-tte-model-age-specific-index-shared-timing-time-age-varying-data.rds")
+)
+
+drws <- as_draws_rvars(fit$draws(c("beta_trt", "beta_age", "beta_time", "beta_trt_time", "gamma_clinic", "gamma_epoch")))
+drws$eta <- drop(drws$beta_trt)
+sub_drws <- resample_draws(drws, ndraws = 1e3)
+```
+
+::: {.callout-note collapse="true"}
+
+## Diagnostics
+
+```{r}
+#| label: model-diagnostic-summary-age-time-varying
+fit$diagnostic_summary()
+```
+
+```{r}
+#| label: model-trace-figures-age-time-varying
+mcmc_trace(drws["beta_trt"])
+mcmc_trace(drws["beta_age"])
+mcmc_trace(drws["beta_time"])
+mcmc_trace(drws["beta_trt_time"])
+mcmc_trace(drws["gamma_epoch"])
+mcmc_trace(drws["gamma_clinic"])
+```
+
+:::
+
+```{r}
+#| fig-height: 7
+Wage <- diag(1, 6)
+WdesL <- lapply(1:6, function(i) {kronecker(Wage[i, , drop = FALSE], dd$Wdes)})
+XWdesL <- lapply(dd$Xdes, \(x) lapply(WdesL, \(y) colwise_mult2(x, y)))
+ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], dd$Zdes))
+XZdesL <- lapply(dd$Xdes, \(x) lapply(ZdesL, \(y) colwise_mult2(x, y)))
+
+get_age_hazard_data <- function(drws, dd, arm = 1) {
+  drws_surv <- lapply(1:6, function(age) {
+    tibble(
+      time = tte_seq,
+      `logistic-hazard` = drop(
+          XWdesL[[arm]][[age]] %*% drws$beta_trt +
+          WdesL[[age]] %*% drws$beta_age +
+          ZdesL[[age]] %*% drws$beta_time +
+          XZdesL[[arm]][[age]] %*% drws$beta_trt_time
+      ),
+      # Hazard = rfun(plogis)(`logistic-hazard`),
+      # Unvaccinated = rfun(cumprod)(1 - Hazard),
+      # Vaccinated = 1 - Unvaccinated
+    )
+  }) |>
+    bind_rows(.id = "age")
+  return(drws_surv)
+}
+
+
+age_haz_ref_list <- lapply(1:4, \(.x) get_age_hazard_data(sub_drws, dd, arm = .x))
+age_haz_ref <- bind_rows(age_haz_ref_list, .id = "arm") |>
+  mutate(
+    arm = as.numeric(arm) - 1,
+    age = as.numeric(age)
+  ) |>
+  mutate(
+    hazard = rfun(plogis)(`logistic-hazard`),
+    unvaccinated = cumprod(1 - hazard),
+    vaccinated = 1 - unvaccinated,
+    rmst = cumsum(unvaccinated),
+    .by = c(arm, age)
+  ) |>
+  mutate(
+    ratio_hazard = hazard / rep(hazard[1:43], 4),
+    diff_vaccinated = vaccinated - rep(vaccinated[1:43], 4),
+    diff_rmst = rmst - rep(rmst[1:43], 4),
+    .by = age
+  )
+
+age_haz_ref_p <- age_haz_ref |>
+  mutate(
+    age = factor(age, labels = c(2, 4, 6, 12, 18, 48)),
+    tim_fac = factor(arm, labels = c("None", "Day -14", "Day 0", "Day 7")),
+    msg = as.numeric(arm > 0)
+  )
+
+age_haz_ref_p |>
+  filter(arm != 0) |>
+  filter(time %in% c(0, 14, 28)) |>
+  select(time, arm, age, diff_vaccinated) |>
+  pivot_wider(names_from = arm, values_from = diff_vaccinated) |>
+  arrange(time, age)
+
+age_haz_ref_p |>
+  summarise(
+    vax = rvar_mean(vaccinated), 
+    .by = c(msg, age, time)
+  ) |>
+  ggplot(aes(time, ydist = vax)) +
+  stat_lineribbon(linewidth = 0.5) +
+  scale_fill_brewer() +
+  facet_grid2(age ~ msg, scales = "free_y")
+
+p <- age_haz_ref_p |>
+  pivot_longer(starts_with("ratio_"), names_sep = "_", names_to = c(NA, "measure")) |>
+  mutate(measure = factor(measure, levels = c("vaccinated", "rmst"), labels = c("Vaccinated", "RMST"))) |>
+  ggplot(aes(x = interaction(time, tim_fac), ydist = value)) +
+  facet_grid(age ~ measure, scales = "free_x") +
+  stat_pointinterval(point_size = 1.5) +
+  geom_hline(yintercept = 1, linetype = 2, colour = "red") +
+  scale_x_discrete("SMS timin/framing", guide = guide_axis_nested()) +
+  scale_y_continuous(limits = c(-0.2, 0.2)) +
+  labs(y = "Posterior difference relative to no SMS")
+
+p <- age_haz_ref_p |>
+  filter(arm != 0) |>
+  select(time, age, tim_fac, diff_vaccinated) |>
+  pivot_longer(starts_with("diff"), names_sep = "_", names_to = c(NA, "measure")) |>
+  mutate(measure = factor(measure, levels = c("vaccinated", "rmst"), labels = c("Vaccinated", "RMST"))) |>
+  ggplot(aes(x = interaction(time, tim_fac), ydist = value)) +
+  facet_grid(age ~ measure, scales = "free_x") +
+  stat_pointinterval(point_size = 1.5) +
+  # stat_lineribbon() +
+  geom_hline(yintercept = 0, linetype = 2) +
+  scale_x_discrete("SMS timing", guide = guide_axis_nested()) +
+  labs(y = "Posterior difference relative to no SMS")
+
+# p <- age_haz_ref_p |>
+#   filter(arm != 0) |>
+#   select(time, age, tim_fac, diff_rmst) |>
+#   pivot_longer(starts_with("diff"), names_sep = "_", names_to = c(NA, "measure")) |>
+#   mutate(measure = factor(measure, levels = c("vaccinated", "rmst"), labels = c("Vaccinated", "RMST"))) |>
+#   ggplot(aes(x = interaction(time, tim_fac), ydist = value)) +
+#   facet_grid(age ~ measure, scales = "free_x") +
+#   stat_pointinterval(point_size = 1.5) +
+#   # stat_lineribbon() +
+#   geom_hline(yintercept = 0, linetype = 2) +
+#   scale_x_discrete("SMS timing", guide = guide_axis_nested()) +
+#   labs(y = "Posterior difference relative to no SMS")
+
+p
+```
+
 # Model Results: Contemporaneous control
 
 ```{r}
