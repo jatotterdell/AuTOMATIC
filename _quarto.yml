@@ -4,6 +4,8 @@ project:
   output-dir: "_output"
   render:
     - notebooks/analyses/*.qmd
+    - "!notebooks/analyses/primary-first.qmd"
+    - "!notebooks/analyses/primary-all-vax.qmd"
     - "!notebooks/analyses/exploratory.qmd"
     - notebooks/data/*.qmd
     - notebooks/methods/*.qmd
@@ -11,6 +13,7 @@ project:
     - "!notebooks/methods/m-spline.qmd"
     - reports/*.qmd
     - presentation/*.qmd
+    - manuscript/*.qmd
     - index.qmd
 
 website:

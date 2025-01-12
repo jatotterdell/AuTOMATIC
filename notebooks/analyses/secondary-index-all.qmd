@@ -607,14 +607,17 @@ lifetable_arm_age_1_1 |>
 #| label: model
 #| code-summary: Fit model
 
-fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-all.rds"))
-dd <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-all-data.rds"))
+# fit <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-all.rds"))
+# dd <- readRDS(file.path(out_mods, "secondary-tte-model-age-specific-index-all-data.rds"))
+
+fit <- readRDS(file.path(out_mods, "index-all-full", "index-all-full.rds"))
+dd <- readRDS(file.path(out_mods, "index-all-full", "index-all-full-data.rds"))
 
 drws <- as_draws_rvars(fit$draws(c(
   "beta_trt", "beta_age", "beta_time", 
   "gamma_clinic", "gamma_epoch", "gamma_parent",
   "tau_clinic", "tau_epoch", "tau_parent", "tau_time")))
-drws$eta <- drop(drws$beta_trt)
+drws$eta <- drop(unique(do.call(rbind, dd$Xdes)) %*% drws$beta_trt)[-1]
 sub_drws <- resample_draws(drws, ndraws = 100)
 ```
 
