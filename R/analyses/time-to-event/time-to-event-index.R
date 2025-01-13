@@ -961,7 +961,6 @@ make_model_timing_shared_age_varying_effect_data <- function(dat_tte, tt_seq, k,
 stanmod <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age.stan"))
 stanmod_rnd <- cmdstan_model(file.path("stan", "secondary", "secondary-model-rand.stan"))
 stanmod_age <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-varying.stan"))
-
 stanmod_tim <- cmdstan_model(file.path("stan", "secondary", "secondary-tte-model-age-time-varying.stan"))
 
 # SECONDARY OUTCOME ----
