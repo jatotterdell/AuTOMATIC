@@ -1,7 +1,7 @@
 ---
 title: Supplemental Information
 subtitle: |
-  ...title...
+  The AUTOMATIC trial: SMS reminders improve childhood vaccination in a digitally-automated, Bayesian, adaptive, multicentre, parallel, randomised controlled trial.
 fig-dpi: 300
 knitr:
   opts_chunk: 
@@ -112,6 +112,15 @@ dat_all_index_eligible <- dat_all |>
 #| label: data-summaries
 #| include: false
 
+dat_raw |>
+  filter(opted_out) |>
+  count(randomisation_outcome)
+dat_raw |>
+  select(parent_id) |>
+  distinct() |>
+  left_join(dat_rnd) |>
+  count(rand_id)
+
 # Number of unique parent IDs: 10,002
 dat_all |>
   count(parent_id) |>
@@ -167,6 +176,14 @@ nrow(dat_all_eligible)
 
 # Number index
 nrow(dat_all_index_eligible)
+
+# Arm distribution, all parents
+dat_all |>
+  count(rand_id, tim_fac, frm_fac) |>
+  count(tim_fac, frm_fac)
+dat_all_eligible |>
+  count(rand_id, tim_fac, frm_fac) |>
+  count(tim_fac, frm_fac)
 
 # Age distribution, all SMS eligible vaccinations
 nrow(dat_all_eligible)
@@ -285,10 +302,53 @@ with $x_{\text{arm}_i}(d)$ indicating only whether message had or had not yet be
 
 \clearpage
 
-# Baseline and Descriptive Summaries
+# Baseline and Descriptive Statistics
 
 ```{r}
-#| label: cumulative-randomisations-vaccinations
+#| label: tbl-vaccinated-on-time
+#| tbl-cap: Number of index vaccinations assigned to each reminder combination, and number (proportion) vaccinated on time.
+#| include: false
+table_by_content_timing <- function(dat) {
+  tdat <- dat |>
+    arrange(tim_fac) |>
+    group_by(Timing = tim_fac, Framing = frm_fac) |>
+    summarise(
+      "Assigned\n " = n(),
+      "Vaccinated on time" = sprintf(
+        "%s (%.2f)",
+        prettyNum(sum(vax_rec_ot, na.rm = TRUE), big.mark = ","),
+        mean(vax_rec_ot, na.rm = TRUE)
+      ),
+      # "[-28, -14)" = sprintf(
+      #   "%s (%.2f)",
+      #   prettyNum(sum(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+      #   mean(tt_vax_cens >= -28 & tt_vax_cens < -14 & vax_rec_ot == 1, na.rm = TRUE)
+      # ),
+      "[-14, 0)" = sprintf(
+        "%s (%.2f)",
+        prettyNum(sum(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+        mean(tt_vax_cens >= -14 & tt_vax_cens < 0 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[0, 7)" = sprintf(
+        "%s (%.2f)",
+        prettyNum(sum(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+        mean(tt_vax_cens >= 0 & tt_vax_cens < 7 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      "[7, 28]" = sprintf(
+        "%s (%.2f)",
+        prettyNum(sum(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE), big.mark = ","),
+        mean(tt_vax_cens >= 7 & vax_rec_ot == 1, na.rm = TRUE)
+      ),
+      .groups = "drop"
+    )
+  tdat |>
+    gt(groupname_col = "Timing", row_group_as_column = TRUE) |>
+    tab_spanner(label = "Vaccination timing (days)", columns = 5:7) |>
+    cols_align("right") |>
+    tab_options(table.font.size = "10px", latex.use_longtable = TRUE)
+}
+
+table_by_content_timing(dat_all_index_eligible)
 ```
 
 ::: {.landscape}
@@ -379,7 +439,11 @@ p
 #|    Distribution of vaccination ages, participating clinic, and parent cohort, by assigned message type,
 #|    for SMS eligible index vaccinations.
 d_n_arms <- dat_all_index_eligible |>
-  count(tim_fac, frm_fac)
+  count(tim_fac, frm_fac) |>
+  mutate(n = as.character(n))
+d_n_arms_tab <- d_n_arms |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = n) |>
+  mutate(grp = "Assigned", row = "")
 
 d_age_trt <- dat_all_index_eligible |>
   count(age, tim_fac, frm_fac) |>
@@ -423,7 +487,7 @@ d_rand_trt_tab <- d_rand_trt |>
   mutate(row = paste(format(rand_list_start, "%d %b %Y"), format(rand_list_end, "%d %b %Y"), sep = " - ")) |>
   select(-rand_list_id, -rand_list_start, -rand_list_end)
 
-bind_rows(d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
+bind_rows(d_n_arms_tab, d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
   gt(groupname_col = "grp", rowname_col = "row") |>
   tab_spanner(starts_with("Day -14"), label = "Day -14") |>
   tab_spanner(starts_with("Day 0"), label = "Day 0") |>
@@ -442,6 +506,13 @@ bind_rows(d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
 #| tbl-cap: |
 #|    Distribution of vaccination ages, participating clinic, and parent cohort, by assigned message type,
 #|    for all SMS eligible vaccinations.
+d_n_arms <- dat_all_eligible |>
+  count(tim_fac, frm_fac) |>
+  mutate(n = as.character(n))
+d_n_arms_tab <- d_n_arms |>
+  pivot_wider(names_from = c(tim_fac, frm_fac), values_from = n) |>
+  mutate(grp = "Assigned", row = "")
+
 d_age_trt <- dat_all_eligible |>
   count(age, tim_fac, frm_fac) |>
   mutate(
@@ -484,7 +555,7 @@ d_rand_trt_tab <- d_rand_trt |>
   mutate(row = paste(format(rand_list_start, "%d %b %Y"), format(rand_list_end, "%d %b %Y"), sep = " - ")) |>
   select(-rand_list_id, -rand_list_start, -rand_list_end)
 
-bind_rows(d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
+bind_rows(d_n_arms_tab, d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
   gt(groupname_col = "grp", rowname_col = "row") |>
   tab_spanner(starts_with("Day -14"), label = "Day -14") |>
   tab_spanner(starts_with("Day 0"), label = "Day 0") |>
@@ -845,6 +916,20 @@ pdat <- arm_labels[-1, ] |>
       labels = c("Full", "No interaction", "Timing only", "Framing only", "Shared")
     )
   )
+
+p_vs_best_dat <- tibble(
+  arm = 0:12,
+  eta = c(drws$eta)
+) |>
+  left_join(arm_labels) |>
+  mutate(eta_vs_best = eta - eta[9], or_vs_best = exp(eta_vs_best))
+p_vs_best <- p_vs_best_dat |>
+  ggplot(aes(y = interaction(frm_fac, tim_fac), xdist = or_vs_best)) +
+  stat_pointinterval(.width = 0.95) +
+  stat_histinterval(.width = 0.95) +
+  geom_vline(xintercept = 1, linetype = 2, colour = "red") +
+  scale_y_discrete("Message type", guide = guide_axis_nested(), limits = rev) +
+  scale_x_log10("Median (95% CrI)", breaks = c(0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2), limit = c(0.4, 1.3))
 
 fig <- ggplot(pdat, aes(y = interaction(frm_fac, tim_fac), xdist = or)) +
   stat_pointinterval(aes(group = model, colour = model), position = position_dodge(width = 0.6)) +
@@ -2036,62 +2121,25 @@ drws5 <- add_draw_lor(drws5, fdat5)
 # Shared model only
 pdat_shared0 <- tibble(
   group = "index",
-  age = c(2, 4, 6, 12, 18, 48),
+  age = paste0(c(2, 4, 6, 12, 18, 48), "-month"),
   or = exp(c(drws0$beta_trt[, 2])),
   pdif = c(drws0$pdif[1, ])
-) |>
-  mutate(
-    med_or = median(or),
-    lo_or = quantile2(or, 0.025),
-    hi_or = quantile2(or, 0.975),
-    pr = Pr(or > 1),
-    med_pd = median(pdif),
-    lo_pd = quantile2(pdif, 0.025),
-    hi_pd = quantile2(pdif, 0.975)
-  )
+)
+pdat_shared0_marg <- pdat_shared0 |>
+  summarise(pdif = rvar_mean(pdif), .by = c(group)) |>
+  mutate(age = "Simple average")
+
 pdat_shared2 <- tibble(
   group = "all",
-  age = c(2, 4, 6, 12, 18, 48),
+  age = paste0(c(2, 4, 6, 12, 18, 48), "-month"),
   or = exp(c(drws2$beta_trt[, 2])),
   pdif = c(drws2$pdif[1, ])
-) |>
-  mutate(
-    med_or = median(or),
-    lo_or = quantile2(or, 0.025),
-    hi_or = quantile2(or, 0.975),
-    pr = Pr(or > 1),
-    med_pd = median(pdif),
-    lo_pd = quantile2(pdif, 0.025),
-    hi_pd = quantile2(pdif, 0.975)
-  )
+)
+pdat_shared2_marg <- pdat_shared2 |>
+  summarise(pdif = rvar_mean(pdif), .by = c(group)) |>
+  mutate(age = "Simple average")
 
-pdat_timing0 <- tibble(
-  group = "index",
-  age = rep(c(2, 4, 6, 12, 18, 48), each = 3),
-  timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
-  or = exp(c(drws04$lor[c(1, 5, 9), ])),
-  pdif = c(drws04$pdif[c(1,5,9), ])
-) |>
-  mutate(
-    med_or = median(or),
-    lo_or = quantile2(or, 0.025),
-    hi_or = quantile2(or, 0.975),
-    pr = Pr(or > 1),
-    med_pd = median(pdif),
-    lo_pd = quantile2(pdif, 0.025),
-    hi_pd = quantile2(pdif, 0.975)
-  )
-
-pdat_timing0_marg <- pdat_timing0 |>
-  summarise(pdif = rvar_mean(pdif), .by = timing)
-
-pdat_timing2 <- tibble(
-  group = "all",
-  age = rep(c(2, 4, 6, 12, 18, 48), each = 3),
-  timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
-  or = exp(c(drws4$lor[c(1, 5, 9), ])),
-  pdif = c(drws4$pdif[c(1,5,9), ])
-) |>
+tab_shared <- bind_rows(pdat_shared0, pdat_shared0_marg, pdat_shared2, pdat_shared2_marg) |>
   mutate(
     med_or = median(or),
     lo_or = quantile2(or, 0.025),
@@ -2100,9 +2148,7 @@ pdat_timing2 <- tibble(
     med_pd = median(pdif),
     lo_pd = quantile2(pdif, 0.025),
     hi_pd = quantile2(pdif, 0.975),
-  )
-
-tab_shared <- bind_rows(pdat_shared0, pdat_shared2) |>
+  ) |>
   select(-or, -pdif) |>
   pivot_wider(names_from = group, values_from = starts_with(c("med", "lo", "hi", "pr"))) |>
   gt() |>
@@ -2112,7 +2158,7 @@ tab_shared <- bind_rows(pdat_shared0, pdat_shared2) |>
   cols_merge(ends_with("index") & contains(c("med_pd", "lo_pd", "hi_pd")), pattern = "<<{1} ({2}, {3})>>") |>
   cols_merge(ends_with("all") & contains(c("med_or", "lo_or", "hi_or")), pattern = "<<{1} ({2}, {3})>>") |>
   cols_merge(ends_with("all") & contains(c("med_pd", "lo_pd", "hi_pd")), pattern = "<<{1} ({2}, {3})>>") |>
-  cols_label(age = "Age (months)") |>
+  cols_label(age = "Age") |>
   cols_label(contains("or") ~ "Odds ratio") |>
   cols_label(contains("pd") ~ "Risk difference") |>
   cols_label(starts_with("pr") ~ "Pr(>1)") |>
@@ -2120,6 +2166,7 @@ tab_shared <- bind_rows(pdat_shared0, pdat_shared2) |>
   tab_spanner(ends_with("all"), label = "All SMS eligible vaccinations") |>
   cols_move(pr_index, after = med_or_index) |>
   cols_move(pr_all, after = med_or_all) |>
+  sub_missing(columns = contains("pr"), missing_text = "") |>
   tab_options(table.font.size = "6pt") |>
   opt_vertical_padding(scale = 0.25) |>
   tab_style(
@@ -2129,12 +2176,49 @@ tab_shared <- bind_rows(pdat_shared0, pdat_shared2) |>
   tab_style(
     style = list(cell_text(weight = "bold")),
     location = list(cells_column_spanners(), cells_column_labels())
+  ) |>
+  tab_style(
+    style = cell_text(weight = "bold"),
+    location = cells_body(columns = age, rows = age == "Simple average")
   )
 
-tab_timing <- bind_rows(pdat_timing0, pdat_timing2) |>
+
+pdat_timing0 <- tibble(
+  group = "index",
+  age = rep(paste0(c(2, 4, 6, 12, 18, 48), "-month"), each = 3),
+  timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
+  or = exp(c(drws04$lor[c(1, 5, 9), ])),
+  pdif = c(drws04$pdif[c(1,5,9), ])
+)
+
+pdat_timing0_marg <- pdat_timing0 |>
+  summarise(pdif = rvar_mean(pdif), .by = c(group, timing)) |>
+  mutate(age = "Simple average")
+
+pdat_timing2 <- tibble(
+  group = "all",
+  age = rep(paste0(c(2, 4, 6, 12, 18, 48), "-month"), each = 3),
+  timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
+  or = exp(c(drws4$lor[c(1, 5, 9), ])),
+  pdif = c(drws4$pdif[c(1,5,9), ])
+)
+
+pdat_timing2_marg <- pdat_timing2 |>
+  summarise(pdif = rvar_mean(pdif), .by = c(group, timing)) |>
+  mutate(age = "Simple average")
+
+tab_timing <- bind_rows(pdat_timing0, pdat_timing0_marg, pdat_timing2, pdat_timing2_marg) |>
+  mutate(
+    med_or = median(or),
+    lo_or = quantile2(or, 0.025),
+    hi_or = quantile2(or, 0.975),
+    pr = Pr(or > 1),
+    med_pd = median(pdif),
+    lo_pd = quantile2(pdif, 0.025),
+    hi_pd = quantile2(pdif, 0.975),
+  ) |>
   select(-or, -pdif) |>
-  pivot_wider(names_from = group, values_from = starts_with(c("med", "lo", "hi", "pr"))) |>
-  mutate(age = paste0(age, "-month")) |>
+  pivot_wider(id_cols = c(age, timing), names_from = group, values_from = starts_with(c("med", "lo", "hi", "pr"))) |>
   rename(Timing = timing) |>
   gt(groupname_col = "age") |>
   fmt_number(starts_with(c("med", "lo", "hi")), decimals = 2) |>
@@ -2153,6 +2237,7 @@ tab_timing <- bind_rows(pdat_timing0, pdat_timing2) |>
   cols_move(pr_index, after = med_or_index) |>
   cols_move(pr_all, after = med_or_all) |>
   tab_options(table.font.size = "6pt") |>
+  sub_missing(columns = contains("pr"), missing_text = "") |>
   opt_vertical_padding(scale = 0.25) |>
   tab_style(
     style = cell_text(style = "italic"),
@@ -2161,6 +2246,10 @@ tab_timing <- bind_rows(pdat_timing0, pdat_timing2) |>
   tab_style(
     style = list(cell_text(weight = "bold")),
     location = list(cells_column_spanners(), cells_column_labels())
+  ) |>
+  tab_style(
+    style = list(cell_text(weight = "bold")),
+    location = cells_row_groups(groups = "Simple average")
   )
 ```
 
@@ -2672,6 +2761,7 @@ p_surv_diff
 #|    to not change the effect. The effect of message timing is assumed to vary by vaccination age.
 #| fig-width: 6
 #| fig-height: 8
+#| include: false
 p_surv_diff_age_av
 ```
 
@@ -2684,6 +2774,7 @@ p_surv_diff_age_av
 #|    The effect of message timing is assumed to vary by vaccination ages.
 #| fig-width: 6
 #| fig-height: 3.5
+#| include: false
 p_surv_diff_av
 ```
 
@@ -2863,6 +2954,15 @@ p_surv_diff_age
 #|    Message effect shared across all framings.
 #| fig-width: 6
 #| fig-height: 3
+
+ggsave(
+  file.path("manuscript", "figure2.png"),
+  p_surv_diff_marg,
+  height = 3,
+  width = 6,
+  dpi = 300
+)
+
 p_surv_diff_marg
 ```
 
