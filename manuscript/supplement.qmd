@@ -224,7 +224,7 @@ dat_all |>
 
 ## Day 28 vaccination
 
-The primary model for SMS eligible index vaccinations was a Bayesian logistic regression model for 28-day vaccination status estimating the effect of each message type adjusting for vaccination age, clinic, and calendar time. Message effect and vaccination age parameters were given weakly informative priors on the log-odds scale. Site effects were assumed to be Normally distributed with shared variance. Calendar time effects were grouped into 4-week bins and given a random-walk prior of order 1. The full specification was,
+The primary model for SMS eligible index vaccinations was a Bayesian logistic regression model for 28-day vaccination status estimating the effect of each message type adjusting for vaccination age, clinic, and calendar time. Message effect and vaccination age parameters were given weakly informative priors on the log-odds scale. Site effects were assumed to be Normally distributed with shared variance. Calendar time effects were grouped into 4-week bins ("epochs") and given a random-walk prior of order 1. The full specification was,
 
 $$
 \begin{aligned}
@@ -241,7 +241,7 @@ Y_i &\sim \text{Bernoulli}(\pi_i) \\
 \end{aligned}
 $$
 
-To extend the model to all SMS eligible vaccinations for participating parents, an additional hierarchical parent term was included in the linear predictor,
+To extend the model to all SMS eligible vaccinations for all children of participating parents, an additional hierarchical parent term was included in the linear predictor,
 
 $$
 \begin{aligned}
@@ -251,7 +251,7 @@ $$
 \end{aligned}
 $$
 
-For the primary model, the message design matrix, $X$, was saturated. Reduced design matrices were considered where: the interaction term between message timing and message framing was assumed to be zero, a model with only distinct timing effects assumed to apply to all content, a model with only distinct content effects assumed to apply across all timings, and a completely pooled model where all message type shared the same pooled effect.
+For the primary model, the message design matrix, $X$, was saturated. Reduced design matrices were considered where: the interaction term between message timing and message framing was assumed to be zero, a model with only distinct timing effects which were assumed to apply to all content framings, a model with only distinct framing effects which were assumed to apply across all timings, and a completely pooled model where all message types shared the same effect.
 
 To allow for heterogeneity of effect with respect to vaccination age, each of the above models were extended to allow for age-specific message effects, in which case
 
@@ -263,7 +263,9 @@ with all other model terms unchanged.
 
 ## Day of vaccination
 
-The primary model for SMS eligible index vaccinations was a Bayesian discrete-time logistic-hazard model for day of vaccination receipt. The full specification was,
+To better understand differences in timing of vaccination by reminder type, secondary analyses used discrete-time logistic-hazard regression models to estimate the effect of each reminder type on the continuation ratio for day of vaccination receipt (from -14 to 28) relative to the scheduled due date (day 0), adjusting for source clinic, and calendar time (epoch) of the scheduled due date. The baseline hazard was stratified by age and smoothed using low rank thin plate regression splines with 8 basis functions. SMS reminder type was treated as a time-varying covariate, with all participants contributing to the no reminder hazard until the day on which their SMS was scheduled to be sent Reminder effects were assumed constant over time. Due to the spike in the hazard of vaccination on day 0, sensitivity analyses removed the smoothness assumption allowing for unstructured hazards by day. Time-varying effects were considered plausible and exploratory analyses allowing for age-specific time-varying effects of reminder timings to be investigated. Differences in cumulative indicidence of vaccination to day 28 were estimated for the most recent epoch assuming a "typical" source clinic (and parent) where the random effect terms were equal to 0.
+
+The full specification of the primary analysis for day of vaccination receipt for SMS eligible index vaccinations was,
 
 $$
 \begin{aligned}
@@ -297,8 +299,6 @@ $$
 f_{\text{age}_i,\text{arm}_i}(d) &= \phi_{\text{age},\text{arm},0} + \phi_{\text{age},\text{arm},1} + \textstyle{\sum}_{m=2}^M \phi_{\text{age},\text{arm},m}Z_{md} \\
 \end{aligned}
 $$
-
-with $x_{\text{arm}_i}(d)$ indicating only whether message had or had not yet been sent.
 
 \clearpage
 
@@ -436,7 +436,7 @@ p
 ```{r}
 #| label: tbl-baseline-index
 #| tbl-cap: |
-#|    Distribution of vaccination ages, participating clinic, and parent cohort, by assigned message type,
+#|    Distribution of vaccination ages, participating clinic, and parent allocation cohort, by assigned message type,
 #|    for SMS eligible index vaccinations.
 d_n_arms <- dat_all_index_eligible |>
   count(tim_fac, frm_fac) |>
@@ -504,7 +504,7 @@ bind_rows(d_n_arms_tab, d_age_trt_tab, d_clinic_trt_tab, d_rand_trt_tab) |>
 ```{r}
 #| label: tbl-baseline-all
 #| tbl-cap: |
-#|    Distribution of vaccination ages, participating clinic, and parent cohort, by assigned message type,
+#|    Distribution of vaccination ages, participating clinic, and parent allocation cohort, by assigned message type,
 #|    for all SMS eligible vaccinations.
 d_n_arms <- dat_all_eligible |>
   count(tim_fac, frm_fac) |>
@@ -1144,7 +1144,7 @@ ggsave(
 #| label: tbl-primary-index-all-models
 #| tbl-cap: |
 #|    Posterior summary of message effect conditional odds ratios relative to no message
-#|    for 28-day vaccination amongst SMS eligible index vaccinations, by assumed model.
+#|    for day 28 vaccination status amongst SMS eligible index vaccinations, by the assumed model.
 #| tbl-pos: "h!"
 tab |>
   cols_width(
@@ -1174,7 +1174,7 @@ tab2 |>
 #| label: fig-primary-index-all-models
 #| fig-cap: |
 #|    Posterior summaries of age, clinic, and epoch odds ratios
-#|    for 28-day vaccination amongst SMS eligible index vaccinations, by assumed model.
+#|    for day 28 vaccination status amongst SMS eligible index vaccinations, by assumed model.
 #|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
 #| fig-height: 7.5
 p_age <- tibble(
@@ -1472,7 +1472,7 @@ tab2 <- pdat2 |>
 #| label: tbl-primary-allvax-all-models
 #| tbl-cap: |
 #|    Posterior summary of message effect odds ratios relative to no message
-#|    for 28-day vaccination amongst all SMS eligible vaccinations, by assumed model.
+#|    for day 28 vaccination status amongst all SMS eligible vaccinations, by assumed model.
 #| tbl-pos: "h!"
 tab |>
   cols_width(
@@ -1502,7 +1502,7 @@ tab2 |>
 #| label: fig-primary-allvax-all-models
 #| fig-cap: |
 #|    Posterior summaries of age, clinic, and epoch odds ratios
-#|    for 28-day vaccination amongst all SMS eligible vaccinations, by assumed model.
+#|    for day 28 vaccination status amongst all SMS eligible vaccinations, by assumed model.
 #|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
 #| fig-height: 7.5
 p_age <- tibble(
@@ -1719,7 +1719,7 @@ tab <- pdat |>
 #| label: tbl-primary-vax-cc-all-models
 #| tbl-cap: |
 #|    Posterior summary of message effect odds ratios relative to no message
-#|    for 28-day vaccination amongst index SMS eligible vaccinations for parents randomised
+#|    for day 28 vaccination status amongst index SMS eligible vaccinations for parents randomised
 #|    while control arm available, by assumed model.
 #| tbl-pos: "h!"
 tab |>
@@ -1735,7 +1735,7 @@ tab |>
 #| label: fig-primary-vax-cc-all-models
 #| fig-cap: |
 #|    Posterior summaries of age, clinic, and epoch odds ratios
-#|    for 28-day vaccination amongst index SMS eligible vaccinations
+#|    for day 28 vaccination status amongst index SMS eligible vaccinations
 #|    for parents randomised while control arm available, by assumed model.
 #|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
 #| fig-height: 7.5
@@ -1953,7 +1953,7 @@ tab <- pdat |>
 #| label: tbl-primary-allvax-cc-all-models
 #| tbl-cap: |
 #|    Posterior summary of message effect odds ratios relative to no message
-#|    for 28-day vaccination amongst all SMS eligible vaccinations for parents randomised
+#|    for day 28 vaccination status amongst all SMS eligible vaccinations for parents randomised
 #|    while control arm available, by assumed model.
 #| tbl-pos: "h!"
 tab |>
@@ -1969,7 +1969,7 @@ tab |>
 #| label: fig-primary-allvax-cc-all-models
 #| fig-cap: |
 #|    Posterior summaries of age, clinic, and epoch odds ratios
-#|    for 28-day vaccination amongst all SMS eligible vaccinations
+#|    for day 28 vaccination status amongst all SMS eligible vaccinations
 #|    for parents randomised while control arm available, by assumed model.
 #|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
 #| fig-height: 7.5
@@ -2257,7 +2257,7 @@ tab_timing <- bind_rows(pdat_timing0, pdat_timing0_marg, pdat_timing2, pdat_timi
 #| label: tbl-allvax-age-shared-model-message-effect
 #| tbl-cap: |
 #|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and 
-#|    difference in proportion vaccinated (for typical clinic)
+#|    difference in proportion vaccinated by day 28 (for typical clinic)
 #|    of message relative to no message under shared effect model,
 #|    for index vaccinations and all SMS eligible vaccinations.
 #| tbl-pos: "h!"
@@ -2275,7 +2275,7 @@ tab_shared
 #| label: tbl-allvax-age-timing-model-message-effect
 #| tbl-cap: |
 #|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and 
-#|    difference in proportion vaccinated (for typical clinic)
+#|    difference in proportion vaccinated by day 28 (for typical clinic)
 #|    of message type relative to no message under timing-only effect model,
 #|    for index vaccinations and all SMS eligible vaccinations.
 #| tbl-pos: "h!"
