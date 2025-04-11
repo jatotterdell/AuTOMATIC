@@ -12,9 +12,9 @@
 
   node((0mm, 0mm), [Parents\ randomised\ *9,993*], name: <e>),
 
-  node((-80mm, -20mm), [Day -14], name: <dm14>, width: 19mm),
-  node((0mm, -20mm), [Day 0], name: <d0>, width: 19mm),
-  node((80mm, -20mm), [Day 7], name: <d7>, width: 20mm),
+  node((-80mm, -20mm), [Day -14\ *2,795*], name: <dm14>, width: 19mm),
+  node((0mm, -20mm), [Day 0\ *2,850*], name: <d0>, width: 19mm),
+  node((80mm, -20mm), [Day 7\ *3,711*], name: <d7>, width: 20mm),
 
   node((-130mm, -40mm), [No message\ *637*], name: <none>, width: 19mm),
 
