@@ -1,4 +1,4 @@
-#import "@preview/fletcher:0.5.4" as fletcher: diagram, node, edge
+#import "@preview/fletcher:0.5.7" as fletcher: diagram, node, edge
 #set page(width: auto, height: auto, margin: 5mm, fill: white)
 #set text(8pt)
 
@@ -43,22 +43,22 @@
     enclose: ((-165mm, -35mm), (125mm, -45mm)),
   ),
 
-  node((-130mm, -60mm), [No message\ *637*], name: <none2>, width: 19mm),
+  node((-130mm, -59.3mm), [*637*], name: <none2>, width: 19mm),
 
-  node((-110mm, -60mm), [Neutral\ *409*], name: <dm14neu2>, width: 19mm),
-  node((-90mm, -60mm), [Positive\ *893*], name: <dm14pos2>, width: 19mm),
-  node((-70mm, -60mm), [Risk based\ *985*], name: <dm14ris2>, width: 19mm),
-  node((-50mm, -60mm), [Social benefit\ *483*], name: <dm14soc2>, width: 19mm),
+  node((-110mm, -59.3mm), [*409*], name: <dm14neu2>, width: 19mm),
+  node((-90mm, -59.3mm), [*893*], name: <dm14pos2>, width: 19mm),
+  node((-70mm, -59.3mm), [*985*], name: <dm14ris2>, width: 19mm),
+  node((-50mm, -59.3mm), [*483*], name: <dm14soc2>, width: 19mm),
 
-  node((-30mm, -60mm), [Neutral\ *380*], name: <d0neu2>, width: 19mm),
-  node((-10mm, -60mm), [Positive\ *560*], name: <d0pos2>, width: 19mm),
-  node((10mm, -60mm), [Risk based\ *905*], name: <d0ris2>, width: 19mm),
-  node((30mm, -60mm), [Social benefit\ *984*], name: <d0soc2>, width: 19mm),
+  node((-30mm, -59.3mm), [*380*], name: <d0neu2>, width: 19mm),
+  node((-10mm, -59.3mm), [*560*], name: <d0pos2>, width: 19mm),
+  node((10mm, -59.3mm), [*905*], name: <d0ris2>, width: 19mm),
+  node((30mm, -59.3mm), [*984*], name: <d0soc2>, width: 19mm),
 
-  node((50mm, -60mm), [Neutral\ *898*], name: <d7neu2>, width: 19mm),
-  node((70mm, -60mm), [Positive\ *878*], name: <d7pos2>, width: 19mm),
-  node((90mm, -60mm), [Risk based\ *811*], name: <d7ris2>, width: 19mm),
-  node((110mm, -60mm), [Social benefit\ *1,110*], name: <d7soc2>, width: 19mm),
+  node((50mm, -59.3mm), [*898*], name: <d7neu2>, width: 19mm),
+  node((70mm, -59.3mm), [*878*], name: <d7pos2>, width: 19mm),
+  node((90mm, -59.3mm), [*811*], name: <d7ris2>, width: 19mm),
+  node((110mm, -59.3mm), [*1,110*], name: <d7soc2>, width: 19mm),
 
   node(
     (-165mm, -60mm),
@@ -67,7 +67,7 @@
     width: 19mm,
     fill: gray.lighten(80%),
     stroke: 0pt,
-    enclose: ((-165mm, -55mm), (125mm, -65mm)),
+    enclose: ((-165mm, -55mm), (125mm, -63mm)),
   ),
 
   node((-120mm, -50mm), [*0*], name: <none3>, width: 10mm, height: 5mm),
