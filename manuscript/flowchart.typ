@@ -10,6 +10,16 @@
   edge-stroke: 1pt,
   mark-scale: 75%,
 
+  node(
+    (-165mm, -20mm),
+    align(left)[Assigned timing:],
+    name: <assigned-timing>,
+    width: 19mm,
+    fill: gray.lighten(60%),
+    stroke: 0pt,
+    enclose: ((-165mm, -10mm), (125mm, -31mm)),
+  ),
+
   node((0mm, 0mm), [Parents\ randomised\ *9,993*], name: <e>),
 
   node((-80mm, -20mm), [Day -14\ *2,795*], name: <dm14>, width: 19mm),
@@ -35,12 +45,12 @@
 
   node(
     (-165mm, -40mm),
-    align(left)[Assigned:],
+    align(left)[Assigned framing:],
     name: <assigned>,
     width: 19mm,
     fill: gray.lighten(80%),
     stroke: 0pt,
-    enclose: ((-165mm, -35mm), (125mm, -45mm)),
+    enclose: ((-165mm, -34mm), (125mm, -45mm)),
   ),
 
   node((-130mm, -59.3mm), [*637*], name: <none2>, width: 19mm),
