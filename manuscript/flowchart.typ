@@ -18,6 +18,7 @@
     fill: gray.lighten(60%),
     stroke: 0pt,
     enclose: ((-165mm, -10mm), (125mm, -31mm)),
+    corner-radius: 0pt,
   ),
 
   node((0mm, 0mm), [Parents\ randomised\ *9,993*], name: <e>),
@@ -51,6 +52,7 @@
     fill: gray.lighten(80%),
     stroke: 0pt,
     enclose: ((-165mm, -34mm), (125mm, -45mm)),
+    corner-radius: 0pt,
   ),
 
   node((-130mm, -59.3mm), [*637*], name: <none2>, width: 19mm),
@@ -78,6 +80,7 @@
     fill: gray.lighten(80%),
     stroke: 0pt,
     enclose: ((-165mm, -55mm), (125mm, -63mm)),
+    corner-radius: 0pt,
   ),
 
   node((-120mm, -50mm), [*0*], name: <none3>, width: 10mm, height: 5mm),
@@ -102,6 +105,7 @@
     fill: gray.lighten(60%),
     stroke: 0pt,
     enclose: ((-165mm, -49mm), (125mm, -51mm)),
+    corner-radius: 0pt,
   ),
 
   edge(<e>, ((), "|-", (0mm, -10mm)), ((), "-|", <none>), <none>, "->"),
