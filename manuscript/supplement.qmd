@@ -3,6 +3,11 @@ title: Supplemental Information
 subtitle: |
   The AUTOMATIC trial: SMS reminders improve childhood vaccination in a digitally-automated, Bayesian, adaptive, multicentre, parallel, randomised controlled trial.
 fig-dpi: 300
+geometry:
+  - left = 20mm
+  - right = 20mm
+  - bottom = 30mm
+  - top = 20mm
 knitr:
   opts_chunk: 
     dev: cairo_pdf
@@ -181,6 +186,9 @@ nrow(dat_all_index_eligible)
 dat_all |>
   count(rand_id, tim_fac, frm_fac) |>
   count(tim_fac, frm_fac)
+dat_all |>
+  count(rand_id, tim_fac) |>
+  count(tim_fac)
 dat_all_eligible |>
   count(rand_id, tim_fac, frm_fac) |>
   count(tim_fac, frm_fac)
@@ -219,6 +227,8 @@ dat_all |>
   summarise(mean(sms_eligible), .by = age) |>
   arrange(age)
 ```
+
+\clearpage
 
 # Statistical Models
 
@@ -261,9 +271,11 @@ $$
 
 with all other model terms unchanged.
 
+Each model was estimated by Markov chain Monte Carlo using 10,000 samples from the joint posterior.
+
 ## Day of vaccination
 
-To better understand differences in timing of vaccination by reminder type, secondary analyses used discrete-time logistic-hazard regression models to estimate the effect of each reminder type on the continuation ratio for day of vaccination receipt (from -14 to 28) relative to the scheduled due date (day 0), adjusting for source clinic, and calendar time (epoch) of the scheduled due date. The baseline hazard was stratified by age and smoothed using low rank thin plate regression splines with 8 basis functions. SMS reminder type was treated as a time-varying covariate, with all participants contributing to the no reminder hazard until the day on which their SMS was scheduled to be sent Reminder effects were assumed constant over time. Due to the spike in the hazard of vaccination on day 0, sensitivity analyses removed the smoothness assumption allowing for unstructured hazards by day. Time-varying effects were considered plausible and exploratory analyses allowing for age-specific time-varying effects of reminder timings to be investigated. Differences in cumulative indicidence of vaccination to day 28 were estimated for the most recent epoch assuming a "typical" source clinic (and parent) where the random effect terms were equal to 0.
+To better understand differences in timing of vaccination by reminder type, secondary analyses used discrete-time logistic-hazard regression models to estimate the effect of each reminder type on the continuation ratio for day of vaccination receipt (from -14 to 28) relative to the scheduled due date (day 0), adjusting for source clinic, and calendar time (epoch) of the scheduled due date. The baseline hazard was stratified by age and smoothed using low rank thin plate regression splines with 8 basis functions. SMS reminder type was treated as a time-varying covariate, with all participants contributing to the no reminder hazard until the day on which their SMS was scheduled to be sent Reminder effects were assumed constant over time. Time-varying effects were considered plausible and exploratory analyses allowing for age-specific time-varying effects of reminder timings to be investigated. Differences in cumulative indicidence of vaccination to day 28 were estimated for the most recent epoch assuming a "typical" source clinic (and parent) where the random effect terms were equal to 0. Due to the spike in the hazard of vaccination on day 0, sensitivity analyses removed the smoothness assumption allowing for unstructured hazards by day but found little difference in estimates of message effects and are not reported here.
 
 The full specification of the primary analysis for day of vaccination receipt for SMS eligible index vaccinations was,
 
@@ -300,9 +312,9 @@ f_{\text{age}_i,\text{arm}_i}(d) &= \phi_{\text{age},\text{arm},0} + \phi_{\text
 \end{aligned}
 $$
 
-\clearpage
+Each model was estimated by Markov chain Monte Carlo using 4,000 samples from the joint posterior.
 
-# Baseline and Descriptive Statistics
+\clearpage
 
 ```{r}
 #| label: tbl-vaccinated-on-time
@@ -352,6 +364,8 @@ table_by_content_timing(dat_all_index_eligible)
 ```
 
 ::: {.landscape}
+
+# Baseline and Descriptive Statistics
 
 ```{r}
 #| label: fig-parent-allocations
@@ -2054,6 +2068,8 @@ fig_epoch + fig_age + fig_clinic +
   theme(legend.position = "top")
 ```
 
+\clearpage
+
 ## Age-specific effects
 
 ```{r}
@@ -2704,7 +2720,7 @@ p_surv_diff_age_av <- drws_surv_av |>
 
 ```{r}
 #| label: fig-index-age-baseline-hazard
-#| fig-cap: Estimated baseline hazard (no message) by scheduled vaccination age, typical clinic.
+#| fig-cap: Estimated baseline hazard (no message) under the full model by scheduled vaccination age, typical clinic.
 #| fig-width: 6
 #| fig:height: 3.5
 plot_age_hazard <- function(drws, dd) {
@@ -2746,8 +2762,8 @@ plot_age_hazard(drws, dd)
 #| label: fig-index-age-vax-diff
 #| fig-cap: |
 #|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
-#|    "typical" clinic (zero-effect) and simple average across all vaccination ages under the "timing-only" model
-#|    where message framing is assumed to not change the effect.
+#|    "typical" clinic (zero-effect) and simple average across all vaccination ages under the full model
+#|    with constant hazard ratios.
 #| fig-width: 6
 #| fig-height: 3.5
 p_surv_diff
@@ -2938,9 +2954,9 @@ p_surv_diff_marg <- drws_surv_marg |>
 ```{r}
 #| label: fig-index-age-time-varying-vax-diff-by-age
 #| fig-cap: |
-#|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
-#|    "typical" clinic (zero-effect) by vaccination age.
-#|    Message effect shared across all framings.
+#|    Posterior difference in cumulative incidence of vaccination by day relative to scheduled due date 
+#|    under a "timing-only" model with time-varying hazard ratios for a "typical" clinic (zero-effect) 
+#|    by vaccination age.
 #| fig-width: 6
 #| fig-height: 7
 p_surv_diff_age
@@ -2949,9 +2965,9 @@ p_surv_diff_age
 ```{r}
 #| label: fig-index-age-time-varying-vax-diff-marginal
 #| fig-cap: |
-#|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
-#|    "typical" clinic (zero-effect) and simple average across all vaccination ages.
-#|    Message effect shared across all framings.
+#|    Posterior difference in cumulative incidence of vaccination by day relative to scheduled due date 
+#|    under a "timing-only" model with time-varying hazard ratios for a "typical" clinic (zero-effect) 
+#|    and simple average across all vaccination ages.
 #| fig-width: 6
 #| fig-height: 3
 
@@ -2973,6 +2989,7 @@ p_surv_diff_marg
 #|    for day of vaccination amongst SMS eligible index vaccinations, by assumed model.
 #|    Points -- median, rectangles -- 80% CrI, lines -- 95% CrI.
 #| fig-height: 5
+#| include: false
 p_clinic <- tibble(
   posterior = exp(c(drws$gamma_clinic)),
   clinic = fct_inorder(as.character(1:max(dd$clinic)))
