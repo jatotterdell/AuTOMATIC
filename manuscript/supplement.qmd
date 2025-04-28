@@ -230,6 +230,10 @@ dat_all |>
 
 \clearpage
 
+# SMS Examples
+
+![SMS examples. XX/XX/XX was populated by a date and call XXXX XXXX was populated by the clinic phone number.](sms-examples.png)
+
 # Statistical Models
 
 ## Day 28 vaccination
