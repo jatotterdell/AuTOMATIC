@@ -8,6 +8,7 @@ geometry:
   - right = 20mm
   - bottom = 30mm
   - top = 20mm
+keep-tex: true
 knitr:
   opts_chunk: 
     dev: cairo_pdf
@@ -374,7 +375,7 @@ table_by_content_timing(dat_all_index_eligible)
 ```{r}
 #| label: tbl-clinic-summary
 #| tbl-cap: Summary of participating clinics.
-#| tbl-pos: "h!"
+#| tbl-pos: H
 clinic_tab <- tribble(
   ~ Clinic, ~ "Clinic location", ~ "2021 SEIFA quintile",
   "1", "VIC, Rural", "2",
