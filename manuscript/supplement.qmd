@@ -234,6 +234,8 @@ dat_all |>
 
 ![SMS examples. XX/XX/XX was populated by a date and call XXXX XXXX was populated by the clinic phone number.](sms-examples.png)
 
+\clearpage
+
 # Statistical Models
 
 ## Day 28 vaccination
@@ -367,9 +369,51 @@ table_by_content_timing <- function(dat) {
 table_by_content_timing(dat_all_index_eligible)
 ```
 
-::: {.landscape}
-
 # Baseline and Descriptive Statistics
+
+```{r}
+#| label: tbl-clinic-summary
+#| tbl-cap: Summary of participating clinics.
+#| tbl-pos: "h!"
+clinic_tab <- tribble(
+  ~ Clinic, ~ "Clinic location", ~ "2021 SEIFA quintile",
+  "1", "VIC, Rural", "2",
+  "2", "TAS, Urban", "1",
+  "3", "NSW, Urban", "4",
+  "4", "ACT, Urban", "5",
+  "5", "NSW, Urban", "3",
+  "6", "NSW, Urban", "3",
+  "7", "QLD, Urban", "5",
+  "8", "WA, Urban", "5",
+  "9", "WA, Urban", "5",
+  "10", "VIC, Urban", "5",
+  "11", "NSW, Urban", "3",
+  "12", "NSW, Urban", "4",
+  "13", "QLD, Rural", "3",
+  "14", "WA, Urban", "3",
+  "15", "VIC, Urban", "2",
+  "16", "TAS, Rural", "1",
+  "17", "NSW, Urban", "4",
+  "18", "QLD, Rural", "3",
+  "19", "NT, Urban", "5",
+  "20", "VIC, Urban", "5"
+)
+
+gt(clinic_tab) |>
+  cols_align("right") |>
+  cols_width(
+    Clinic ~ px(100),
+    "Clinic location" ~ px(150),
+    "2021 SEIFA quintile" ~ px(150)
+  ) |>
+  tab_footnote(
+    footnote = "2021 Socio-economic index for areas (SEIFA), Index of Relative Socio-economic Disadvantage (IRSD) quintile, 1 = most disadvantaged, 5 = most advantaged",
+    location = cells_column_labels("2021 SEIFA quintile")
+  ) |>
+  tab_options(table.font.size = "10pt", table.width = px(400))
+```
+
+::: {.landscape}
 
 ```{r}
 #| label: fig-parent-allocations
@@ -488,7 +532,8 @@ d_clinic_trt_tab <- d_clinic_trt |>
   select(-n, -p) |>
   pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
   mutate(grp = "Clinic") |>
-  rename(row = clinic_id)
+  rename(row = clinic_id) |>
+  mutate(row = as.character(as.numeric(fct_inorder(row))))
 
 d_rand_trt <- dat_all_index_eligible |>
   count(rand_list_id, rand_list_start, tim_fac, frm_fac) |>
@@ -556,7 +601,8 @@ d_clinic_trt_tab <- d_clinic_trt |>
   select(-n, -p) |>
   pivot_wider(names_from = c(tim_fac, frm_fac), values_from = lab) |>
   mutate(grp = "Clinic") |>
-  rename(row = clinic_id)
+  rename(row = clinic_id) |>
+  mutate(row = as.character(as.numeric(fct_inorder(row))))
 
 d_rand_trt <- dat_all_eligible |>
   count(rand_list_id, rand_list_start, tim_fac, frm_fac) |>
@@ -2959,7 +3005,8 @@ p_surv_diff_marg <- drws_surv_marg |>
 #| label: fig-index-age-time-varying-vax-diff-by-age
 #| fig-cap: |
 #|    Posterior difference in cumulative incidence of vaccination by day relative to scheduled due date 
-#|    under a "timing-only" model with time-varying hazard ratios for a "typical" clinic (zero-effect) 
+#|    under a "timing-only" model with time-varying hazard ratios 
+#|    for a "typical" clinic (zero-effect).
 #|    by vaccination age.
 #| fig-width: 6
 #| fig-height: 7
