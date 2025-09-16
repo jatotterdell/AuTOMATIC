@@ -33,6 +33,7 @@ library(paletteer)
 library(bayesplot)
 library(ggdist)
 library(patchwork)
+library(legendry)
 library(ggh4x)
 library(ggrepel)
 library(ggthemes)
@@ -455,8 +456,8 @@ p <- pdat |>
   ) +
   geom_hline(yintercept = 1 / 12, linetype = 2) +
   coord_flip() +
-  scale_x_discrete("Message timing/framing", guide = guide_axis_nested(), limits = rev) +
-  scale_y_continuous(breaks = c(0, 0.1, 0.2)) +
+  scale_x_discrete("Message timing/framing", guide = ggh4x::guide_axis_nested(), limits = rev) +
+  scale_y_continuous(breaks = c(0, 0.1, 0.2), limit = c(0, 0.25)) +
   labs(y = "Proportion of new parents allocated to message type") +
   theme(
     text = element_text(size = 8),
@@ -464,19 +465,29 @@ p <- pdat |>
     ggh4x.axis.nestline.y = element_line()
   )
 
-p_alt <- pdat |>
-  ggplot(aes(p, rand_lab)) +
-  facet_grid(frm_fac ~ tim_fac) +
+# ggh4x guide_nested deprecated, use legendry instead
+p <- pdat |>
+  ggplot(aes(y = interaction(frm_fac, tim_fac, sep = " ! "), x = p)) +
+  facet_wrap(~rand_lab, ncol = 6) +
   geom_col() +
+  geom_rect(
+    data = filter(pdat, rand_list_id < 4),
+    xmin = 0, xmax = 1, ymin = -Inf, ymax = Inf,
+    fill = "yellow", alpha = 0.009
+  ) + 
   geom_hline(yintercept = 1 / 12, linetype = 2) +
-  # coord_flip() +
-  scale_y_discrete("Message timing/framing", guide = guide_axis_nested(), limits = rev) +
-  scale_x_continuous(breaks = c(0, 0.1, 0.2)) +
-  labs(y = "Proportion of new parents allocated to message type") +
+  guides(y = legendry::guide_axis_nested(
+    title = "Message timing/framing",
+    key = key_range_auto(sep =" ! "), 
+    drop_zero = FALSE, 
+    oob = "squish")
+  ) +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(breaks = c(0, 0.1, 0.2), limit = c(0, 0.25)) +
+  labs(x = "Proportion of new parents allocated to message type") +
   theme(
     text = element_text(size = 8),
-    axis.text = ggtext::element_markdown(),
-    ggh4x.axis.nestline.y = element_line()
+    strip.text = ggtext::element_markdown()
   )
 
 
@@ -1211,6 +1222,7 @@ ggsave(
 #|    Posterior summary of message effect conditional odds ratios relative to no message
 #|    for day 28 vaccination status amongst SMS eligible index vaccinations, by the assumed model.
 #| tbl-pos: "h!"
+#| include: false
 tab |>
   cols_width(
     starts_with("med") ~ px(90),
@@ -2255,7 +2267,7 @@ pdat_timing0 <- tibble(
   age = rep(paste0(c(2, 4, 6, 12, 18, 48), "-month"), each = 3),
   timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
   or = exp(c(drws04$lor[c(1, 5, 9), ])),
-  pdif = c(drws04$pdif[c(1,5,9), ])
+  pdif = c(drws04$pdif[c(1, 5, 9), ])
 )
 
 pdat_timing0_marg <- pdat_timing0 |>
@@ -2267,7 +2279,7 @@ pdat_timing2 <- tibble(
   age = rep(paste0(c(2, 4, 6, 12, 18, 48), "-month"), each = 3),
   timing = rep(c("Day -14", "Day 0", "Day 7"), times = 6),
   or = exp(c(drws4$lor[c(1, 5, 9), ])),
-  pdif = c(drws4$pdif[c(1,5,9), ])
+  pdif = c(drws4$pdif[c(1, 5, 9), ])
 )
 
 pdat_timing2_marg <- pdat_timing2 |>
@@ -2323,25 +2335,25 @@ tab_timing <- bind_rows(pdat_timing0, pdat_timing0_marg, pdat_timing2, pdat_timi
 ```{r}
 #| label: tbl-allvax-age-shared-model-message-effect
 #| tbl-cap: |
-#|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and 
+#|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and
 #|    difference in proportion vaccinated by day 28 (for typical clinic)
 #|    of message relative to no message under shared effect model,
 #|    for index vaccinations and all SMS eligible vaccinations.
 #| tbl-pos: "h!"
 tab_shared
-  # cols_width(
-  #   starts_with("age") ~ px(70),
-  #   contains("or") ~ px(90),
-  #   contains("pd") ~ px(90),
-  #   starts_with("pr") ~ px(40)
-  # ) |>
-  # tab_options(table.width = px(70+4*90+2*40))
+# cols_width(
+#   starts_with("age") ~ px(70),
+#   contains("or") ~ px(90),
+#   contains("pd") ~ px(90),
+#   starts_with("pr") ~ px(40)
+# ) |>
+# tab_options(table.width = px(70+4*90+2*40))
 ```
 
 ```{r}
 #| label: tbl-allvax-age-timing-model-message-effect
 #| tbl-cap: |
-#|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and 
+#|    Posterior summary (median and 95% credible interval) of age-specific odds ratio and
 #|    difference in proportion vaccinated by day 28 (for typical clinic)
 #|    of message type relative to no message under timing-only effect model,
 #|    for index vaccinations and all SMS eligible vaccinations.
@@ -2639,17 +2651,17 @@ drws_surv_marg <- drws_surv |>
     Vaccinated_diff = rvar_mean(Vaccinated_diff),
     .by = c(frm_fac, tim_fac, time)
   ) |>
-  filter(frm_fac != "None") 
+  filter(frm_fac != "None")
 
 p_surv_diff <- drws_surv_marg |>
   ggplot(aes(time, ydist = Vaccinated_diff)) +
   facet_grid(tim_fac ~ frm_fac) +
-  stat_lineribbon(linewidth = 0.5) +
+  stat_lineribbon(linewidth = 0.5, key_glyph = draw_key_polygon) +
   geom_hline(yintercept = 0, linetype = 2, colour = "red") +
-  scale_fill_brewer("Median (credible interval)") +
+  scale_fill_brewer("Credible interval") +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
   scale_y_continuous(
-    "Difference in proportion vaccinated\n(relative to no message)", 
+    "Difference in proportion vaccinated\n(relative to no message)",
     breaks = seq(-0.05, 0.15, 0.025)
   ) +
   theme(legend.position = "bottom")
@@ -2679,12 +2691,13 @@ drws_surv_marg_av <- drws_surv_av |>
 p_surv_diff_av <- drws_surv_marg_av |>
   ggplot(aes(time, ydist = Vaccinated_diff)) +
   facet_grid2(tim_fac ~ frm_fac) +
-  stat_lineribbon(linewidth = 0.5) +
+  stat_lineribbon(linewidth = 0.5, key_glyph = draw_key_polygon) +
   geom_hline(yintercept = 0, linetype = 2, colour = "red") +
   scale_fill_brewer("Credible interval") +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
   scale_y_continuous(
-    "Difference in proportion vaccinated\n(relative to no message)", breaks = seq(-0.05, 0.15, 0.025)
+    "Difference in proportion vaccinated\n(relative to no message)",
+    breaks = seq(-0.05, 0.15, 0.025)
   ) +
   theme(legend.position = "bottom")
 
@@ -2692,7 +2705,7 @@ p_surv_diff_age_av <- drws_surv_av |>
   filter(frm_fac != "None") |>
   ggplot(aes(time, ydist = Vaccinated_diff)) +
   facet_nested(tim_fac + frm_fac ~ age_fac) +
-  stat_lineribbon(linewidth = 1) +
+  stat_lineribbon(linewidth = 1, key_glyph = draw_key_polygon) +
   scale_fill_brewer("Credible interval") +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
   scale_y_continuous("Difference in proportion vaccinated by day") +
@@ -2814,7 +2827,8 @@ plot_age_hazard(drws, dd)
 #| fig-cap: |
 #|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
 #|    "typical" clinic (zero-effect) and simple average across all vaccination ages under the full model
-#|    with constant hazard ratios.
+#|    with constant hazard ratios. 
+#|    Solid black line indicates posterior median and filled bands credible intervals.
 #| fig-width: 6
 #| fig-height: 3.5
 p_surv_diff
@@ -2824,8 +2838,9 @@ p_surv_diff
 #| label: fig-index-age-varying-vax-diff-age-specific
 #| fig-cap: |
 #|    Posterior difference in probability of vaccination by day relative to scheduled due date for a
-#|    "typical" clinic (zero-effect) under the "timing-only" model where message framing is assumed 
-#|    to not change the effect. The effect of message timing is assumed to vary by vaccination age.
+#|    "typical" clinic (zero-effect) under the "timing-only" model where message framing is assumed
+#|    to not change the effect. The effect of message timing is assumed to vary by vaccination age. 
+#|    Solid black line indicates posterior median and filled bands credible intervals.
 #| fig-width: 6
 #| fig-height: 8
 #| include: false
@@ -2839,6 +2854,7 @@ p_surv_diff_age_av
 #|    "typical" clinic (zero-effect) and simple average across all vaccination ages under the "timing-only" model
 #|    where message framing is assumed to not change the effect.
 #|    The effect of message timing is assumed to vary by vaccination ages.
+#|    Solid black line indicates posterior median and filled bands credible intervals.
 #| fig-width: 6
 #| fig-height: 3.5
 #| include: false
@@ -2921,7 +2937,9 @@ sub_drws <- resample_draws(drws, ndraws = 1e3)
 
 ```{r}
 Wage <- diag(1, 6)
-WdesL <- lapply(1:6, function(i) {kronecker(Wage[i, , drop = FALSE], dd$Wdes)})
+WdesL <- lapply(1:6, function(i) {
+  kronecker(Wage[i, , drop = FALSE], dd$Wdes)
+})
 XWdesL <- lapply(dd$Xdes, \(x) lapply(WdesL, \(y) colwise_mult2(x, y)))
 ZdesL <- lapply(1:6, function(i) colwise_mult2(WdesL[[i]][, seq(1, 11, by = 2)], dd$Zdes))
 XZdesL <- lapply(dd$Xdes, \(x) lapply(ZdesL, \(y) colwise_mult2(x, y)))
@@ -2931,7 +2949,7 @@ get_age_hazard_data <- function(drws, dd, arm = 1) {
     tibble(
       time = -14:28,
       `logistic-hazard` = drop(
-          XWdesL[[arm]][[age]] %*% drws$beta_trt +
+        XWdesL[[arm]][[age]] %*% drws$beta_trt +
           WdesL[[age]] %*% drws$beta_age +
           ZdesL[[age]] %*% drws$beta_time +
           XZdesL[[arm]][[age]] %*% drws$beta_trt_time
@@ -2971,44 +2989,43 @@ drws_surv_marg <- drws_surv |>
     vaccinated_diff = rvar_mean(vaccinated_diff),
     .by = c(tim_fac, time)
   ) |>
-  filter(tim_fac != "None") 
+  filter(tim_fac != "None")
 
 p_surv_diff_age <- drws_surv |>
   filter(tim_fac != "None") |>
   ggplot(aes(time, ydist = vaccinated_diff)) +
   facet_grid(age_fac ~ tim_fac) +
-  stat_lineribbon(linewidth = 0.5) +
+  stat_lineribbon(linewidth = 0.5, key_glyph = draw_key_polygon) +
   geom_hline(yintercept = 0, linetype = 2, colour = "red") +
-  scale_fill_brewer("Median (credible interval)") +
+  scale_fill_brewer("Credible interval") +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
   scale_y_continuous(
-    "Difference in proportion vaccinated\n(relative to no message)", 
+    "Difference in proportion vaccinated\n(relative to no message)",
     breaks = seq(-0.2, 0.2, 0.05)
   ) +
   theme(legend.position = "bottom")
 p_surv_diff_marg <- drws_surv_marg |>
   ggplot(aes(time, ydist = vaccinated_diff)) +
-  facet_grid(~ tim_fac) +
-  stat_lineribbon(linewidth = 0.5) +
+  facet_grid(~tim_fac) +
+  stat_lineribbon(linewidth = 0.5, key_glyph = draw_key_polygon) +
   geom_hline(yintercept = 0, linetype = 2, colour = "red") +
-  scale_fill_brewer("Median (credible interval)") +
+  scale_fill_brewer("Credible interval") +
   scale_x_continuous("Day (relative to due date)", breaks = seq(-14, 28, 7)) +
   scale_y_continuous(
-    "Difference in proportion vaccinated\n(relative to no message)", 
+    "Difference in proportion vaccinated\n(relative to no message)",
     breaks = seq(-0.05, 0.15, 0.025)
   ) +
   theme(legend.position = "bottom")
-
-
 ```
 
 ```{r}
 #| label: fig-index-age-time-varying-vax-diff-by-age
 #| fig-cap: |
-#|    Posterior difference in cumulative incidence of vaccination by day relative to scheduled due date 
-#|    under a "timing-only" model with time-varying hazard ratios 
+#|    Posterior difference in cumulative incidence of vaccination by day relative to scheduled due date
+#|    under a "timing-only" model with time-varying hazard ratios
 #|    for a "typical" clinic (zero-effect).
 #|    by vaccination age.
+#|    Solid black line indicates posterior median and filled bands credible intervals.
 #| fig-width: 6
 #| fig-height: 7
 p_surv_diff_age
@@ -3017,9 +3034,10 @@ p_surv_diff_age
 ```{r}
 #| label: fig-index-age-time-varying-vax-diff-marginal
 #| fig-cap: |
-#|    Posterior difference in cumulative incidence of vaccination by day relative to scheduled due date 
-#|    under a "timing-only" model with time-varying hazard ratios for a "typical" clinic (zero-effect) 
+#|    Posterior difference in cumulative incidence of vaccination by day relative to scheduled due date
+#|    under a "timing-only" model with time-varying hazard ratios for a "typical" clinic (zero-effect)
 #|    and simple average across all vaccination ages.
+#|    Solid black line indicates posterior median and filled bands credible intervals.
 #| fig-width: 6
 #| fig-height: 3
 
