@@ -14,3 +14,4 @@ _output
 /out
 *_files/
 *_cache/
+**/*.quarto_ipynb
