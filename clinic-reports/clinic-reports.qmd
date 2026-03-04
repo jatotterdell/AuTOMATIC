@@ -1,0 +1,218 @@
+---
+title: AuTOMATIC Clinic Summaries
+fig-dpi: 300
+format: html
+echo: false
+embed-resources: true
+standalone: true
+navbar: false
+sidebar: false
+---
+
+```{r}
+#| label: setup
+
+# Setup ----
+library(tidyverse)
+library(qs)
+
+# Models
+library(HRW)
+library(cmdstanr)
+library(posterior)
+library(loo)
+library(survival)
+
+# Figures
+library(paletteer)
+library(bayesplot)
+library(ggdist)
+library(patchwork)
+library(legendry)
+library(ggh4x)
+library(ggrepel)
+library(ggthemes)
+
+# Tables
+library(gt)
+
+readRenviron(".env")
+
+options(mc.cores = 8)
+options(brms.backend = "cmdstanr")
+
+source(file.path("R", "middleware", "functions.R"))
+source(file.path("R", "middleware", "trial_params.R"))
+source(file.path("R", "analyses", "primary", "shared.R"))
+
+out_mods <- file.path("out", "primary", "models")
+out_mods_surv <- file.path("out", "time-to-event", "models")
+
+ff <- "TeX Gyre Pagella"
+
+theme_set(
+  theme_bw(
+    base_size = 9,
+    base_family = ff
+  ) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(linewidth = 0.25),
+      strip.background = element_rect(fill = "white")
+    )
+)
+
+# Change labelling
+arm_labels <- arm_labels |>
+  as_tibble() |>
+  mutate(
+    tim_fac = gsub(" days", "", tim_fac),
+    tim_fac = fct_inorder(if_else(
+      tim_fac == "None",
+      tim_fac,
+      paste0("Day ", tim_fac)
+    )),
+    frm_fac = fct_recode(frm_fac, "Risk-based" = "Negative")
+  )
+```
+
+```{r}
+#| label: data
+dat_raw <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-redcap.qs"))
+dat_rnd <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "rand-dates.qs"))
+dat_all <- qread(file.path(Sys.getenv("AUTOMATIC_RDS"), "data-analysis.qs")) |>
+  arrange(date_vax_due)
+dat_all <- left_join(
+  dat_all,
+  arm_labels,
+  by = c("rand" = "randomisation_outcome")
+)
+
+dat_rnd <- dat_all |>
+  select(parent_id) |>
+  distinct() |>
+  left_join(dat_rnd)
+dat_rnd <- left_join(
+  dat_rnd,
+  dat_rnd_lst,
+  join_by(closest(rand_date >= rand_list_start))
+) |>
+  arrange(rand_date)
+
+# SMS eligible vaccinations
+dat_all_eligible <- dat_all |>
+  filter(sms_eligible)
+# SMS ineligible
+dat_all_ineligible <- dat_all |>
+  filter(!sms_eligible)
+
+# SMS eligible index vaccinations
+dat_all_index_eligible <- dat_all_eligible |>
+  filter(vax_index) |>
+  filter(row_number() == 1, .by = parent_id)
+
+# Altetnatively, in hindsight, should have been based on rand ID
+dat_all_index_eligible <- dat_all |>
+  filter(vax_index_rand) |>
+  filter(row_number() == 1, .by = rand_id)
+
+clinics <- sort(unique(dat_all$clinic_id))
+```
+
+```{r}
+#| include: false
+dat_all |>
+  summarise(
+    parent_units_randomised = length(unique(rand_id)),
+    parents = length(unique(parent_id)),
+    sms_eligible = sum(sms_eligible),
+    on_time = sum(vax_rec_ot)
+  )
+
+dat_all |>
+  summarise(
+    .by = clinic_id,
+    parent_units_randomised = length(unique(rand_id)),
+    parents_randomised = length(unique(parent_id)),
+    scheduled = n(),
+    sms_eligible = sum(sms_eligible),
+    on_time = sum(vax_rec_ot)
+  )
+
+dat_all_eligible |>
+  summarise(
+    .by = c(clinic_id, age),
+    parents_randomised = length(unique(parent_id)),
+    sms_eligible = sum(sms_eligible),
+    sms_not_control = sum(sms_eligible & control == 0),
+    on_time = sum(vax_rec_ot)
+  ) |>
+  arrange(clinic_id, age) |>
+  mutate(p = on_time / sms_eligible)
+```
+
+```{r}
+summarise_clinics <- function() {
+  out <- dat_all |>
+    summarise(
+      .by = clinic_id,
+      "Parents randomised" = length(unique(rand_id)),
+      "Children" = length(unique(child_id)),
+      "Scheduled vaccinations" = n(),
+      "Assigned to receive SMS" = sprintf(
+        "%i (%.0f%%)",
+        sum(control == 0),
+        mean(control == 0) * 100
+      ),
+      "Vaccinated within 28 days" = sprintf(
+        "%i (%.0f%%)",
+        sum(vax_rec_ot),
+        mean(vax_rec_ot) * 100
+      )
+    ) |>
+    arrange(clinic_id)
+  out
+}
+
+summarise_clinic <- function(clinic) {
+  out <- dat_all |>
+    filter(clinic_id == clinic) |>
+    summarise(
+      .by = age,
+      # "Parents randomised" = length(unique(rand_id)),
+      # "Children" = length(unique(child_id)),
+      "Scheduled vaccinations" = n(),
+      "Assigned to receive SMS" = sprintf(
+        "%i (%.0f%%)",
+        sum(control == 0),
+        mean(control == 0) * 100
+      ),
+      "Vaccinated within 28 days" = sprintf(
+        "%i (%.0f%%)",
+        sum(vax_rec_ot),
+        mean(vax_rec_ot) * 100
+      )
+    ) |>
+    arrange(age) |>
+    rename(`Scheduled age` = age)
+  out
+}
+```
+
+```{r}
+#| label: tbl-clinic-overall
+#| tbl-cap: Overall clinic summary
+summarise_clinics() |>
+  gt() |>
+  cols_align(align = "right", columns = -1) |>
+  tab_options(table.font.size = px(11))
+```
+
+```{r}
+#| label: tbl-clinic-by-age
+#| tbl-cap: By age clinic summary
+setNames(map(clinics, ~ summarise_clinic(.x)), clinics) |>
+  bind_rows(.id = "Clinic") |>
+  gt(groupname_col = "Clinic") |>
+  tab_options(table.font.size = px(11))
+```
